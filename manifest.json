@@ -1,0 +1,73 @@
+{
+  "manifest_version": 3,
+  "name": "Google Maps & Local Finder Scraper",
+  "version": "1.0.0",
+  "description": "Scrape Google Maps and organic Local Finder search results to Excel/CSV",
+  "permissions": [
+    "storage",
+    "activeTab",
+    "scripting",
+    "downloads"
+  ],
+  "host_permissions": [
+    "<all_urls>",
+    "*://*.google.com/*",
+    "*://*.google.es/*",
+    "*://*.google.com.ar/*",
+    "*://*.google.com.mx/*",
+    "*://*.google.cl/*",
+    "*://*.google.com.co/*",
+    "*://*.google.co.ve/*",
+    "*://*.google.com.pe/*",
+    "*://*.google.com.uy/*"
+  ],
+  "background": {
+    "service_worker": "src/background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.google.com/maps/*",
+        "*://*.google.com/search*",
+        "*://*.google.es/maps/*",
+        "*://*.google.es/search*",
+        "*://*.google.com.ar/maps/*",
+        "*://*.google.com.ar/search*",
+        "*://*.google.com.mx/maps/*",
+        "*://*.google.com.mx/search*",
+        "*://*.google.cl/maps/*",
+        "*://*.google.cl/search*",
+        "*://*.google.com.co/maps/*",
+        "*://*.google.com.co/search*",
+        "*://*.google.co.ve/maps/*",
+        "*://*.google.co.ve/search*",
+        "*://*.google.com.pe/maps/*",
+        "*://*.google.com.pe/search*",
+        "*://*.google.com.uy/maps/*",
+        "*://*.google.com.uy/search*"
+      ],
+      "js": [
+        "src/selectors.js",
+        "src/extractor.js",
+        "src/content.js"
+      ],
+      "all_frames": true,
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "src/popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "64": "icons/icon64.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "64": "icons/icon64.png",
+    "128": "icons/icon128.png"
+  }
+}
