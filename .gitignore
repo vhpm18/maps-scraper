@@ -1,0 +1,29 @@
+# Logs
+*.log
+npm-debug.log*
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Editor directories and files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Chrome Extension build artifacts
+dist/
+
+# Temporary files
+*.tmp
+*.temp
+
+# Google Maps scrape outputs (no incluir en el repo)
+*.csv
+*.xlsx
