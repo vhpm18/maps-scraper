@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "meta": {
+    "source": "https://www.google.com/maps/search/cafeter%C3%ADas+de+especialidad+Montevideo",
+    "scrapedAt": "2026-11-09T07:51:10Z",
+    "count": 3,
+    "generator": "maps-scraper 1.0.0"
+  },
+  "results": [
+    {
+      "name": "Café Brasco",
+      "rating": 4.9,
+      "reviews": 2043,
+      "category": "Cafetería de especialidad",
+      "address": "Sarandí 678, Ciudad Vieja",
+      "phone": "+598 2 916 5522",
+      "website": "https://cafebrasco.uy",
+      "webStatus": "Activa",
+      "plusCode": "47WX+RH Montevideo",
+      "hours": "Todos los días 07:30–21:00",
+      "mapsUrl": "https://maps.google.com/?cid=517720146",
+      "webResults": "Café Brasco — historia y tienda | https://cafebrasco.uy | Desde 1998 en Ciudad Vieja.",
+      "scrapedAt": "2026-11-09T07:47:22Z"
+    },
+    {
+      "name": "Panadería Susana",
+      "rating": 4.1,
+      "reviews": 742,
+      "category": "Panadería & café",
+      "address": "Av. 8 de Octubre 2745, La Blanqueada",
+      "phone": "098 144 520",
+      "website": "https://panaderiasusana.com",
+      "webStatus": "Bloqueada (403)",
+      "plusCode": "48PV+2T Montevideo",
+      "hours": "Todos los días 06:00–20:30",
+      "mapsUrl": "https://maps.google.com/?cid=308541972",
+      "webResults": "",
+      "scrapedAt": "2026-11-09T07:48:29Z"
+    },
+    {
+      "name": "Grano Fino",
+      "rating": 4.2,
+      "reviews": 167,
+      "category": "Cafetería",
+      "address": "Canelones 2210, Cordón",
+      "phone": "",
+      "website": "",
+      "webStatus": "",
+      "plusCode": "48M7+9K Montevideo",
+      "hours": "Lun–Vie 07:00–18:00",
+      "mapsUrl": "https://maps.google.com/?cid=662913480",
+      "webResults": "",
+      "scrapedAt": "2026-11-09T07:46:37Z"
+    }
+  ]
+}

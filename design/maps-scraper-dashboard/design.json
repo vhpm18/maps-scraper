@@ -1,0 +1,9 @@
+{
+  "title": "Maps Scraper Dashboard",
+  "brief": "Dashboard HTML autocontenido para visualizar los datos extraídos por la extensión maps-scraper (Google Maps / Local Finder) desde un export .json. Tres direcciones: consola operativa con tabla filtrable, vista analítica de insights/calificación, y bandeja tipo agente AI orientada a hand-off de leads a un LLM.",
+  "artboards": [
+    { "file": "01-operator-console.html", "title": "Operator Console", "tradeoff": "Tabla densa con filtros y detalle expandible: máxima comparabilidad fila a fila; menor impacto visual y sin vistas agregadas", "width": 1440, "height": 900 },
+    { "file": "02-insights.html", "title": "Insights & Qualification", "tradeoff": "Agregados, salud de sitios y prospectos calificados: responde '¿qué veo y a quién contactar?'; no permite editar ni comparar filas individuales", "width": 1440, "height": 900 },
+    { "file": "03-agent-inbox.html", "title": "Agent Inbox", "tradeoff": "Feed calificado + panel con JSON copiable para hand-off a un agente AI; prioriza el flujo del agente sobre el análisis humano detallado", "width": 1440, "height": 900 }
+  ]
+}

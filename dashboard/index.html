@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Maps Scraper · Agent Inbox</title>
+<link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <h1>Maps Scraper · Bandeja del Agente<span class="tag">AGENT-MODE</span></h1>
+    <p class="sub" id="metaLine">Cargando…</p>
+  </div>
+  <div class="spacer"></div>
+  <span class="source-chip" id="sourceChip" hidden></span>
+  <button class="btn" id="loadBtn">Cargar JSON</button>
+  <input type="file" id="fileInput" accept=".json,application/json" hidden>
+  <button class="btn" id="viewToggle" aria-pressed="false">Vista tabla</button>
+  <button class="btn violet" id="copyAllBtn" title="Copia el array filtrado como JSON">Copiar todos</button>
+</header>
+
+<div class="dropzone" id="dropzone" hidden>
+  <div class="dz-card">
+    <p><b>Soltá el export .json</b></p>
+    <p class="dz-sub">google_maps_scrape_*.json generado por la extensión</p>
+  </div>
+</div>
+
+<div class="shell" id="inboxShell">
+
+  <section class="feed" aria-label="Bandeja de locales calificados">
+    <div class="feed-head">
+      <h2>Bandeja</h2>
+      <button class="chip on" data-chip="all">Todos · <span class="chip-n" data-n="all">0</span></button>
+      <button class="chip" data-chip="hot">🔥 Calientes · <span class="chip-n" data-n="hot">0</span></button>
+      <button class="chip" data-chip="signal">Con señal · <span class="chip-n" data-n="signal">0</span></button>
+      <button class="chip" data-chip="noweb">Sin web · <span class="chip-n" data-n="noweb">0</span></button>
+    </div>
+    <div class="list" id="feedList" role="list"></div>
+    <div class="empty" id="feedEmpty" hidden></div>
+  </section>
+
+  <aside class="pane" aria-label="Detalle del local seleccionado">
+    <div class="pane-head">
+      <h3 id="paneName">—</h3>
+      <span class="pill" id="paneStatus"><i></i><span>—</span></span>
+    </div>
+    <div class="pane-body" id="paneBody">
+      <p class="placeholder">Elegí un local de la bandeja para ver su detalle y copiar su JSON.</p>
+    </div>
+    <div class="pane-actions">
+      <button class="btn violet" id="copyOneBtn" disabled>Copiar JSON</button>
+      <button class="btn" id="openFileBtn" disabled title="Abre la ficha completa con análisis SEO y propuestas">Abrir ficha ↗</button>
+      <button class="btn" id="mapsBtn" disabled>Abrir en Maps</button>
+    </div>
+  </aside>
+</div>
+
+<section class="tablewrap" id="tableView" hidden>
+  <table>
+    <caption class="sr-only">Vista tabular de los locales extraídos</caption>
+    <thead>
+      <tr>
+        <th scope="col">Local</th>
+        <th scope="col" class="num">Valor.</th>
+        <th scope="col" class="num">Reseñas</th>
+        <th scope="col">Categoría</th>
+        <th scope="col">Estado web</th>
+        <th scope="col">Sitio</th>
+        <th scope="col">Teléfono</th>
+        <th scope="col">Dirección</th>
+      </tr>
+    </thead>
+    <tbody id="tableBody"></tbody>
+  </table>
+  <p class="empty" id="tableEmpty" hidden>Sin datos. Cargá un export .json con “Cargar JSON” o arrastrándolo acá.</p>
+</section>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<!-- PapaParse (vendido en lib/, reutilizado para aceptar también los exports CSV) -->
+<script src="../lib/papaparse.min.js"></script>
+<script src="dashboard-core.js"></script>
+<script src="dashboard.js"></script>
+</body>
+</html>

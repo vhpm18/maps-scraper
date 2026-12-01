@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Maps Scraper · Ficha del local</title>
+<link rel="stylesheet" href="dashboard.css">
+<link rel="stylesheet" href="local.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <a class="back" href="./index.html">← Volver al dashboard</a>
+    <h1 id="placeName">Ficha del local</h1>
+    <p class="sub" id="placeSub"></p>
+  </div>
+  <div class="spacer"></div>
+  <span class="pill" id="statusPill" hidden><i></i><span>—</span></span>
+  <span class="score-big" id="scoreBadge" hidden>—</span>
+</header>
+
+<main class="wrap" id="main" aria-label="Ficha completa del local seleccionado"></main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="dashboard-core.js"></script>
+<script src="local.js"></script>
+</body>
+</html>

@@ -8,6 +8,7 @@
 let hot = null;
 let scrapedData = [];
 let activeTabId = null;
+let activeTabUrl = "";
 
 // Columnas de datos a extraer y mostrar
 const columnsDef = [
@@ -48,6 +49,7 @@ function initUI() {
   document.getElementById("clearBtn").addEventListener("click", clearData);
   document.getElementById("csvBtn").addEventListener("click", exportCSV);
   document.getElementById("xlsxBtn").addEventListener("click", exportXLSX);
+  document.getElementById("jsonBtn").addEventListener("click", exportJSON);
 }
 
 // Inicializar grilla Handsontable
@@ -84,6 +86,7 @@ function detectActiveTabAndPing() {
     
     const tab = tabs[0];
     activeTabId = tab.id;
+    activeTabUrl = tab.url || "";
 
     // Verificar si la URL coincide con Google
     if (!isGoogleUrl(tab.url)) {
@@ -110,6 +113,7 @@ function detectActiveTabAndPing() {
           document.getElementById("scrapedCount").textContent = scrapedData.length;
           document.getElementById("csvBtn").disabled = false;
           document.getElementById("xlsxBtn").disabled = false;
+          document.getElementById("jsonBtn").disabled = false;
         }
       }
     });
@@ -220,6 +224,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     // Habilitar botones de exportación
     document.getElementById("csvBtn").disabled = false;
     document.getElementById("xlsxBtn").disabled = false;
+    document.getElementById("jsonBtn").disabled = false;
     
     sendResponse({ status: "itemAppended" });
     return true;
@@ -273,6 +278,7 @@ function clearData() {
   document.getElementById("scrapedCount").textContent = "0";
   document.getElementById("csvBtn").disabled = true;
   document.getElementById("xlsxBtn").disabled = true;
+  document.getElementById("jsonBtn").disabled = true;
   
   const badge = document.getElementById("statusBadge");
   badge.textContent = "Idle";
@@ -291,6 +297,43 @@ function exportCSV() {
   const url = URL.createObjectURL(blob);
   const filename = `google_maps_scrape_${Date.now()}.csv`;
   
+  // Usar la API de descargas de Chrome con saveAs: true para solicitar ubicación
+  chrome.downloads.download({
+    url: url,
+    filename: filename,
+    saveAs: true
+  }, () => {
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+}
+
+// Construir el payload del export JSON (esquema v1, consumible por agentes AI y el dashboard)
+function buildExportPayload() {
+  let source = "google.com/maps";
+  try {
+    if (activeTabUrl) source = new URL(activeTabUrl).href;
+  } catch (e) { /* URL relativa inesperada: se usa el fallback */ }
+  return {
+    schemaVersion: 1,
+    meta: {
+      source: source,
+      scrapedAt: new Date().toISOString(),
+      count: scrapedData.length,
+      generator: "maps-scraper " + chrome.runtime.getManifest().version
+    },
+    results: scrapedData
+  };
+}
+
+// Exportar como JSON (esquema v1) solicitando ubicación al usuario
+function exportJSON() {
+  if (scrapedData.length === 0) return;
+
+  const json = JSON.stringify(buildExportPayload(), null, 2);
+  const blob = new Blob([json], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const filename = `google_maps_scrape_${Date.now()}.json`;
+
   // Usar la API de descargas de Chrome con saveAs: true para solicitar ubicación
   chrome.downloads.download({
     url: url,
