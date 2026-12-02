@@ -30,3 +30,9 @@ dist/
 
 # Exports de scraping: contienen datos de negocios reales
 /data/
+
+# Notas locales de investigación (se quedan fuera del repo)
+/PRODUCT_BRIEF.md
+/informacion.txt
+/prompt.txt
+/repos.txt
