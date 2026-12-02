@@ -4,7 +4,7 @@
  * Extrae la información estructurada del panel lateral de detalles de Google Maps / Local Finder.
  */
 
-function extractDetailData(cardUrl = "") {
+function extractDetailData(cardUrl = "", options = {}) {
   const selectors = MAPS_SELECTORS.detail;
   
   // Buscar el contenedor del panel lateral activo de manera segura
@@ -96,7 +96,9 @@ function extractDetailData(cardUrl = "") {
   }
 
   // 11. Resultados web del iframe rvN3ke
-  const webResults = extractWebResults(panel || document);
+  const webResults = options.extractWebResults === false
+    ? ""
+    : extractWebResults(panel || document);
 
   return {
     name,
@@ -105,7 +107,11 @@ function extractDetailData(cardUrl = "") {
     category,
     address,
     website,
+    webStatus: "",
     phone,
+    additionalPhones: "",
+    emails: "",
+    socialProfiles: "",
     plusCode,
     hours,
     mapsUrl,
@@ -294,4 +300,3 @@ function cleanTextContent(element) {
   // Retornar el texto recortando espacios múltiples
   return clone.textContent.replace(/\s+/g, " ").trim();
 }
-

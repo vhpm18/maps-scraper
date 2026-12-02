@@ -18,68 +18,189 @@
       <div class="status-badge" id="statusBadge">Idle</div>
     </header>
 
-    <!-- Controls & Status Card -->
+    <!-- Search setup -->
     <div class="card main-card">
       <div class="card-body">
-        <div class="row align-items-center">
-          <div class="col-6">
-            <div class="stat-label">Items Detectados</div>
-            <div class="stat-value" id="detectedCount">0</div>
+        <section class="search-setup" aria-labelledby="setupTitle">
+          <div class="setup-heading">
+            <h2 id="setupTitle">Prepara tu búsqueda</h2>
+            <p>Configura qué buscar y qué datos guardar antes de empezar.</p>
           </div>
-          <div class="col-6">
-            <div class="stat-label">Items Extraídos</div>
-            <div class="stat-value text-success" id="scrapedCount">0</div>
-          </div>
-        </div>
-        
-        <hr class="card-divider">
 
-        <!-- Settings -->
-        <div class="settings-row">
-          <div class="setting-item">
-            <label for="delayInput">Retraso entre clics (segundos):</label>
-            <div class="d-flex align-items-center gap-2">
-              <input type="range" class="form-range" id="delayInput" min="2" max="10" step="1" value="3">
-              <span class="badge delay-badge" id="delayVal">3s</span>
+          <fieldset class="search-mode">
+            <legend>Origen de la búsqueda</legend>
+            <label class="choice-row">
+              <input type="radio" name="searchMode" value="current" checked>
+              <span><strong>Usar resultados abiertos</strong><small>Rastrea la lista de Google que ya tienes abierta.</small></span>
+            </label>
+            <label class="choice-row">
+              <input type="radio" name="searchMode" value="batch">
+              <span><strong>Crear búsquedas por lote</strong><small>Abre una pestaña aparte y combina términos con ubicaciones.</small></span>
+            </label>
+          </fieldset>
+
+          <div id="queryBuilder" class="query-builder" hidden>
+            <div class="query-mode-switch" role="group" aria-label="Tipo de consulta">
+              <button type="button" data-query-mode="plain" aria-pressed="true">Consulta directa</button>
+              <button type="button" data-query-mode="category" aria-pressed="false">Categorías</button>
+            </div>
+
+            <section id="categoryPicker" class="category-picker" aria-labelledby="categoryPickerTitle" hidden>
+              <div class="picker-heading">
+                <h3 id="categoryPickerTitle">Categorías y marcas</h3>
+                <span id="categoryTotal" class="picker-count">Cargando categorías…</span>
+              </div>
+              <label class="field-label" for="categorySearch">Buscar categoría</label>
+              <input id="categorySearch" type="search" placeholder="Ej.: dentista, cafetería" autocomplete="off">
+              <div class="picker-toolbar">
+                <span id="categorySelectionCount" aria-live="polite">0 seleccionadas</span>
+                <button id="clearCategoriesBtn" class="text-button" type="button">Limpiar selección</button>
+              </div>
+              <div id="selectedCategories" class="selected-categories" aria-label="Categorías seleccionadas"></div>
+              <div class="category-filter-row">
+                <label class="field-label" for="categoryGroupSelect">Filtrar por grupo</label>
+                <select id="categoryGroupSelect">
+                  <option value="">Todos los grupos</option>
+                </select>
+                <button id="toggleVisibleCategoriesBtn" class="text-button" type="button">Seleccionar visibles</button>
+              </div>
+              <div id="categoryResults" class="picker-list" role="group" aria-label="Categorías disponibles" aria-describedby="categoryListHelp"></div>
+              <p id="categoryEmpty" class="picker-empty" hidden></p>
+              <p id="categoryListHelp" class="field-help">El catálogo conserva el nombre original; también puedes buscar por los nombres traducidos. Selecciona categorías individuales o las primeras 60 mostradas.</p>
+            </section>
+
+            <div class="field-grid">
+              <label class="field-label" for="termsInput" id="termsLabel">Consultas (una por línea)</label>
+              <textarea id="termsInput" rows="2" placeholder="Ej.: electricista&#10;dentista"></textarea>
+            </div>
+
+            <section class="location-picker" aria-labelledby="locationPickerTitle">
+              <div class="picker-heading">
+                <h3 id="locationPickerTitle">Dónde buscar</h3>
+                <span id="selectedLocationCount" class="picker-count" aria-live="polite">0 ubicaciones</span>
+              </div>
+              <label class="field-label" for="countrySelect">País</label>
+              <select id="countrySelect" aria-describedby="locationStatus">
+                <option value="">Elige un país para explorar ubicaciones</option>
+              </select>
+              <label class="field-label" for="locationSearch">Buscar estado, región o ciudad</label>
+              <input id="locationSearch" type="search" placeholder="Primero elige un país" autocomplete="off" disabled>
+              <div class="picker-toolbar">
+                <span id="locationStatus" class="field-help" role="status">Elige un país para ver sus regiones y ciudades.</span>
+                <div class="location-toolbar-actions">
+                  <button id="selectAllRegionsBtn" class="text-button" type="button" disabled>Seleccionar todas las regiones</button>
+                  <button id="clearLocationsBtn" class="text-button" type="button" disabled>Limpiar selección</button>
+                </div>
+              </div>
+              <div id="locationResults" class="location-tree" role="group" aria-label="Regiones y ciudades disponibles" aria-describedby="locationStatus" hidden></div>
+              <div id="selectedLocations" class="selected-locations" aria-label="Ubicaciones seleccionadas"></div>
+              <label class="inline-choice custom-location-toggle">
+                <input id="customLocationsEnabled" type="checkbox" checked>
+                <span>Usar también ubicaciones personalizadas</span>
+              </label>
+              <div id="customLocationsFields" class="field-grid">
+                <label class="field-label" for="locationsInput">Ubicaciones propias (una por línea)</label>
+                <textarea id="locationsInput" rows="2" placeholder="Ej.: Austin, TX&#10;Miami, FL"></textarea>
+              </div>
+            </section>
+
+            <label class="inline-choice">
+              <input id="exactMatchInput" type="checkbox">
+              <span>Buscar cada término como frase exacta</span>
+            </label>
+            <p class="field-help">Se crea una búsqueda por cada combinación de término y ubicación. Google determina qué resultados muestra; las comillas solo afinan la consulta.</p>
+            <p id="querySummary" class="query-summary" aria-live="polite">Añade al menos un término para ver el plan.</p>
+          </div>
+
+          <div class="run-options">
+            <div class="limit-control">
+              <label class="field-label" for="maxResultsInput">Máximo por búsqueda</label>
+              <input id="maxResultsInput" type="number" min="1" max="5000" value="500" inputmode="numeric">
+            </div>
+            <label class="inline-choice all-results-choice">
+              <input id="allResultsInput" type="checkbox">
+              <span>Sin límite</span>
+            </label>
+            <div class="delay-control">
+              <label class="field-label" for="delayInput">Pausa entre locales</label>
+              <div class="delay-value">
+                <input type="range" id="delayInput" min="2" max="10" step="1" value="3">
+                <span class="badge delay-badge" id="delayVal">3 s</span>
+              </div>
             </div>
           </div>
-        </div>
 
-        <!-- Action Buttons -->
-        <div class="d-flex gap-2 mt-3">
-          <button id="startBtn" class="btn btn-primary flex-grow-1">
-            <span class="btn-icon">▶</span> Iniciar Scraping
-          </button>
-          <button id="stopBtn" class="btn btn-danger flex-grow-1" disabled>
-            <span class="btn-icon">⏹</span> Detener
-          </button>
+          <fieldset class="data-options">
+            <legend>Datos a recopilar</legend>
+            <div class="options-grid">
+              <label class="inline-choice">
+                <input id="webResultsInput" type="checkbox" checked>
+                <span>Resultados web de Google<small>Hasta 5 enlaces del panel del local.</small></span>
+              </label>
+              <label class="inline-choice">
+                <input id="websiteStatusInput" type="checkbox" checked>
+                <span>Verificar sitio web<small>Comprueba si la web responde.</small></span>
+              </label>
+              <label class="inline-choice">
+                <input id="publicContactsInput" type="checkbox">
+                <span>Buscar contactos públicos<small>Emails, teléfonos y redes publicados en la web del negocio.</small></span>
+              </label>
+            </div>
+            <p class="field-help">Los contactos adicionales solo se buscan en sitios públicos. No se estiman empleados ni razones sociales.</p>
+          </fieldset>
+
+          <p id="runError" class="run-error" role="alert" hidden></p>
+
+          <div class="run-summary">
+            <div class="run-stats">
+              <span><strong id="detectedCount">0</strong> detectados</span>
+              <span><strong id="scrapedCount">0</strong> extraídos</span>
+            </div>
+            <div class="action-buttons">
+              <button id="startBtn" class="btn btn-primary flex-grow-1">
+                <span class="btn-icon">▶</span> Iniciar Scraping
+              </button>
+              <button id="stopBtn" class="btn btn-danger flex-grow-1" disabled>
+                <span class="btn-icon">⏹</span> Detener
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <div class="data-preview">
+          <div class="preview-title-bar">
+            <h2>Datos extraídos <span>(vista previa)</span></h2>
+            <div class="preview-actions" role="toolbar" aria-label="Acciones sobre los datos extraídos">
+              <button type="button" id="loadJsonBtn" class="tool-btn" title="Carga un export JSON de Maps Scraper y reemplaza los locales de esta sesión">
+                📂 Cargar JSON
+              </button>
+              <button type="button" id="prospectsFilterBtn" class="tool-btn tool-btn--filter" aria-pressed="false" title="Muestra solo los locales marcados como prospecto">
+                Solo prospectos<span id="prospectCount" class="tool-badge">0</span>
+              </button>
+              <button type="button" id="prospectBtn" class="tool-btn tool-btn--mark" disabled title="Selecciona una fila para marcar o quitar el prospecto">
+                ◆ Marcar prospecto
+              </button>
+              <button type="button" id="reviewChamberBtn" class="tool-btn tool-btn--chamber" disabled title="Selecciona una fila para buscar y cargar su ficha de Chamber of Commerce">
+                🏛 Chamber
+              </button>
+              <button type="button" id="clearBtn" class="tool-btn tool-btn--ghost" title="Borra los locales de esta sesión">
+                Limpiar
+              </button>
+            </div>
+            <input type="file" id="loadJsonInput" accept=".json,application/json" hidden>
+          </div>
+          <p id="gridNote" class="grid-note" role="status" hidden></p>
+          <div class="grid-container">
+            <div id="hot"></div>
+          </div>
+          <footer class="popup-footer">
+            <button id="csvBtn" class="btn btn-success" disabled>📥 Exportar CSV</button>
+            <button id="jsonBtn" class="btn btn-warning" disabled title="Esquema v1, ideal para agentes AI y el dashboard">🧾 Exportar JSON</button>
+            <button id="xlsxBtn" class="btn btn-info" disabled>📊 Exportar Excel (XLSX)</button>
+          </footer>
         </div>
       </div>
     </div>
-
-    <!-- Data Preview Title -->
-    <div class="preview-title-bar">
-      <h2>Vista Previa de Datos (Max 1000 filas)</h2>
-      <button id="clearBtn" class="btn btn-sm btn-outline-secondary">Limpiar todo</button>
-    </div>
-
-    <!-- Handsontable Container -->
-    <div class="grid-container">
-      <div id="hot"></div>
-    </div>
-
-    <!-- Export Action Footer -->
-    <footer class="popup-footer">
-      <button id="csvBtn" class="btn btn-success" disabled>
-        📥 Exportar CSV
-      </button>
-      <button id="jsonBtn" class="btn btn-warning" disabled title="Esquema v1, ideal para agentes AI y el dashboard">
-        🧾 Exportar JSON
-      </button>
-      <button id="xlsxBtn" class="btn btn-info" disabled>
-        📊 Exportar Excel (XLSX)
-      </button>
-    </footer>
   </div>
 
   <!-- Scripts -->
@@ -87,6 +208,8 @@
   <script src="../../lib/handsontable.full.min.js"></script>
   <script src="../../lib/papaparse.min.js"></script>
   <script src="../../lib/xlsx.full.min.js"></script>
+  <!-- Mismos helpers de prospectos y Chamber que el dashboard (una sola fuente) -->
+  <script src="../../dashboard/dashboard-core.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

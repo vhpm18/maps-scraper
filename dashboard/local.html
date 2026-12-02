@@ -16,6 +16,7 @@
     <p class="sub" id="placeSub"></p>
   </div>
   <div class="spacer"></div>
+  <button class="btn prospect" id="prospectBtn" hidden aria-pressed="false">◆ Marcar como prospecto</button>
   <span class="pill" id="statusPill" hidden><i></i><span>—</span></span>
   <span class="score-big" id="scoreBadge" hidden>—</span>
 </header>
@@ -24,7 +25,21 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
 <script src="dashboard-core.js"></script>
+<script>
+  // Mismo guard que index.html: core viejo en caché → aviso legible.
+  if (typeof hasChamber !== "function") {
+    console.error("dashboard-core.js cacheado sin las funciones nuevas: recargá con Ctrl+Shift+R.");
+    document.addEventListener("DOMContentLoaded", () => {
+      const banner = document.createElement("div");
+      banner.className = "stale-banner";
+      banner.textContent = "Los archivos de la ficha están cacheados en versión vieja. Recargá con Ctrl+Shift+R.";
+      document.body.prepend(banner);
+    });
+  }
+</script>
 <script src="local.js"></script>
 </body>
 </html>

@@ -27,3 +27,6 @@ dist/
 # Google Maps scrape outputs (no incluir en el repo)
 *.csv
 *.xlsx
+
+# Exports de scraping: contienen datos de negocios reales
+/data/

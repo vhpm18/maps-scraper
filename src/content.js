@@ -9,6 +9,12 @@
 let isScraping = false;
 let scrapedUrls = new Set();
 let scrapeTimeout = null;
+let scrapeOptions = {
+  maxResults: 0,
+  extractWebResults: true,
+  websiteStatus: true,
+  publicContacts: false
+};
 
 console.log("Content script de Maps Scraper cargado en:", window.location.href);
 
@@ -31,9 +37,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   
   if (request.action === "startScraping") {
     const delay = request.delay || 3000;
+    scrapeOptions = {
+      ...scrapeOptions,
+      ...(request.options || {}),
+      maxResults: Number.isInteger(request.options?.maxResults) ? request.options.maxResults : 0
+    };
     isScraping = true;
     scrapedUrls.clear();
-    startScrapingLoop(delay);
+    startScrapingLoop(delay, scrapeOptions);
     sendResponse({ status: "started" });
     return true;
   }
@@ -92,10 +103,18 @@ function getScrollableContainer() {
 }
 
 // Bucle principal de auto-scraping
-async function startScrapingLoop(delay) {
+async function startScrapingLoop(delay, options) {
   let consecutiveNoNewItems = 0;
+  await waitForSearchResults();
+  if (!isScraping) return;
   
   while (isScraping) {
+    if (options.maxResults > 0 && scrapedUrls.size >= options.maxResults) {
+      isScraping = false;
+      chrome.runtime.sendMessage({ action: "scrapingFinished" });
+      break;
+    }
+
     const cards = getCards();
     
     // CASO ESPECIAL: Si no hay cards en la lista (feed) pero hay un panel de detalles abierto,
@@ -113,20 +132,19 @@ async function startScrapingLoop(delay) {
           await new Promise(r => setTimeout(r, 450));
         }
         
-        // 2. Scrollear el panel
-        await scrollDetailPanel();
-        
-        // 3. Esperar el iframe
-        await waitForIframe();
+        if (options.extractWebResults) {
+          await scrollDetailPanel();
+          await waitForIframe();
+        }
         
         // 4. Extraer datos
-        const data = extractDetailData(window.location.href);
+        const data = extractDetailData(window.location.href, options);
         if (!data.name) {
           data.name = cardName;
         }
         
         // Enviar datos
-        chrome.runtime.sendMessage({ action: "itemScraped", data });
+        chrome.runtime.sendMessage({ action: "itemScraped", data, options });
         chrome.runtime.sendMessage({ action: "scrapingProgress", count: 1 });
       } else {
         console.warn("[Maps Scraper] Tampoco se encontró un panel de detalles activo.");
@@ -143,6 +161,12 @@ async function startScrapingLoop(delay) {
       if (!isScraping) break;
       
       const card = cards[i];
+      if (options.maxResults > 0 && scrapedUrls.size >= options.maxResults) {
+        isScraping = false;
+        chrome.runtime.sendMessage({ action: "scrapingFinished" });
+        break;
+      }
+
       const linkEl = card.querySelector(MAPS_SELECTORS.feed.link);
       const cardUrl = linkEl ? linkEl.href : "";
       
@@ -193,14 +217,13 @@ async function startScrapingLoop(delay) {
       await waitForDetailLoad(cardName, prevPanelName);
       
 
-      // Desplazar el panel de detalles poco a poco para forzar la carga del iframe de resultados web
-      await scrollDetailPanel();
-      
-      // Esperar que el iframe rvN3ke cargue su contenido (resultados orgánicos)
-      await waitForIframe();
+      if (options.extractWebResults) {
+        await scrollDetailPanel();
+        await waitForIframe();
+      }
       
       // Extraer datos usando extractor.js
-      const data = extractDetailData(cardUrl);
+      const data = extractDetailData(cardUrl, options);
       
       // Fallback de nombre si falló en el panel
       if (!data.name) {
@@ -210,10 +233,16 @@ async function startScrapingLoop(delay) {
       scrapedUrls.add(uniqueId);
       
       // Enviar datos recolectados al popup
-      chrome.runtime.sendMessage({ action: "itemScraped", data });
+      chrome.runtime.sendMessage({ action: "itemScraped", data, options });
       
       // Reportar progreso actualizado al popup
       chrome.runtime.sendMessage({ action: "scrapingProgress", count: scrapedUrls.size });
+
+      if (options.maxResults > 0 && scrapedUrls.size >= options.maxResults) {
+        isScraping = false;
+        chrome.runtime.sendMessage({ action: "scrapingFinished" });
+        break;
+      }
       
       // Esperar el delay configurado antes de pasar al siguiente elemento
       await new Promise(r => setTimeout(r, delay));
@@ -250,6 +279,17 @@ async function startScrapingLoop(delay) {
       }
     }
   }
+}
+
+async function waitForSearchResults(timeout = 15000) {
+  const startedAt = Date.now();
+  while (isScraping && Date.now() - startedAt < timeout) {
+    if (getCards().length > 0 || getDetailContainer()) {
+      return true;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+  return false;
 }
 
 // Esperar a que el panel de detalles muestre un item DIFERENTE al que tenía antes del clic.

@@ -19,6 +19,7 @@
   <input type="file" id="fileInput" accept=".json,application/json" hidden>
   <button class="btn" id="viewToggle" aria-pressed="false">Vista tabla</button>
   <button class="btn violet" id="copyAllBtn" title="Copia el array filtrado como JSON">Copiar todos</button>
+  <button class="btn violet" id="downloadJsonBtn" title="Descarga todos los locales con sus marcas de prospecto, sin importar el filtro activo">Descargar JSON</button>
 </header>
 
 <div class="dropzone" id="dropzone" hidden>
@@ -37,6 +38,8 @@
       <button class="chip" data-chip="hot">🔥 Calientes · <span class="chip-n" data-n="hot">0</span></button>
       <button class="chip" data-chip="signal">Con señal · <span class="chip-n" data-n="signal">0</span></button>
       <button class="chip" data-chip="noweb">Sin web · <span class="chip-n" data-n="noweb">0</span></button>
+      <button class="chip" data-chip="prospects">◆ Prospectos · <span class="chip-n" data-n="prospects">0</span></button>
+      <button class="mark-noweb" id="markNoWebBtn" disabled title="Marca como prospectos todos los locales cargados que no tienen sitio web">◆ Marcar sin web · <span id="markNoWebN">0</span></button>
     </div>
     <div class="list" id="feedList" role="list"></div>
     <div class="empty" id="feedEmpty" hidden></div>
@@ -51,6 +54,8 @@
       <p class="placeholder">Elegí un local de la bandeja para ver su detalle y copiar su JSON.</p>
     </div>
     <div class="pane-actions">
+      <button class="btn chamber" id="chamberBtn" disabled title="Busca el negocio en el directorio de Chamber of Commerce">Buscar en Chamber</button>
+      <button class="btn prospect" id="paneProspectBtn" disabled aria-pressed="false" title="Marca este local como prospecto">◆ Marcar prospecto</button>
       <button class="btn violet" id="copyOneBtn" disabled>Copiar JSON</button>
       <button class="btn" id="openFileBtn" disabled title="Abre la ficha completa con análisis SEO y propuestas">Abrir ficha ↗</button>
       <button class="btn" id="mapsBtn" disabled>Abrir en Maps</button>
@@ -68,6 +73,7 @@
         <th scope="col" class="num">Reseñas</th>
         <th scope="col">Categoría</th>
         <th scope="col">Estado web</th>
+        <th scope="col">Chamber</th>
         <th scope="col">Sitio</th>
         <th scope="col">Teléfono</th>
         <th scope="col">Dirección</th>
@@ -83,6 +89,19 @@
 <!-- PapaParse (vendido en lib/, reutilizado para aceptar también los exports CSV) -->
 <script src="../lib/papaparse.min.js"></script>
 <script src="dashboard-core.js"></script>
+<script>
+  // Guard de caché: si el core quedó viejo en caché (Chrome cachea cada recurso
+  // por separado), avisamos en vez de morir con un ReferenceError críptico.
+  if (typeof readProspects !== "function") {
+    console.error("dashboard-core.js cacheado sin las funciones nuevas: recargá con Ctrl+Shift+R.");
+    document.addEventListener("DOMContentLoaded", () => {
+      const banner = document.createElement("div");
+      banner.className = "stale-banner";
+      banner.textContent = "Los archivos del dashboard están cacheados en versión vieja. Recargá con Ctrl+Shift+R.";
+      document.body.prepend(banner);
+    });
+  }
+</script>
 <script src="dashboard.js"></script>
 </body>
 </html>

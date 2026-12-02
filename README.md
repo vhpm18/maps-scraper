@@ -4,13 +4,19 @@ Extensión de Chrome (Manifest V3) para extraer datos estructurados de listas de
 
 ## Características principales
 
-- **Extracción de 13 columnas**: Nombre, Valoración, Reseñas, Categoría, Dirección, Sitio Web, Estado Web, Teléfono, Plus Code, Horarios, Resultados Web, URL de Maps y Fecha de Captura.
-- **Verificación de estado del sitio web**: por cada local extraído, el service worker consulta su sitio y clasifica el resultado en la columna *Estado Web*: Activa, Bloqueada (403), Bloqueada (Cloudflare/WAF), Parking (GoDaddy/Venta), Timeout (Inactiva) o Inactiva / Caída.
+- **Extracción de hasta 38 columnas**: incluye datos del local, teléfonos adicionales, emails públicos y perfiles sociales encontrados en su sitio; también permite añadir una revisión manual de Chamber of Commerce con su URL, fecha de consulta, los datos publicados en la ficha (dirección, horarios, valoración, reseñas, servicios, categorías, medios de pago y empleados), la ruta del directorio publicada en el JSON-LD, el texto del encabezado del perfil y de su bloque de detalle, los establecimientos parecidos que muestra el directorio y las 15 reseñas más recientes con su autor, fecha, valoración y respuesta del negocio.
+- **Dos modos de búsqueda**: rastrear la lista de Google que ya está abierta o crear un lote que combina consultas/categorías con ubicaciones personalizadas en una pestaña aparte.
+- **Selector de categorías**: busca y selecciona entre 4.274 categorías del catálogo proporcionado; la vista por grupos organiza las categorías mediante palabras clave para facilitar la exploración.
+- **Ubicaciones postales**: explora ciudades, regiones y códigos postales de 100 países, añade varias ubicaciones y combínalas con ubicaciones propias.
+- **Control previo del recorrido**: frase exacta opcional, máximo de resultados por búsqueda o sin límite, y pausa configurable entre locales.
+- **Enriquecimiento seleccionable**: activar resultados web de Google, verificar el estado del sitio y buscar contactos publicados en la web del negocio.
+- **Verificación de estado del sitio web**: clasifica la respuesta como Activa, Bloqueada (403), Bloqueada (Cloudflare/WAF), Parking (GoDaddy/Venta), Timeout (Inactiva) o Inactiva / Caída.
+- **Contactos públicos, no estimados**: recopila emails, enlaces sociales y teléfonos `tel:` del sitio y de una página de contacto reconocida. No infiere razón social ni datos de empleados.
 - **Resultados web orgánicos**: captura hasta los 5 primeros resultados del iframe de búsquedas web (`iframe.rvN3ke`) que Google muestra en el panel de detalles.
 - **Soporte iframe (Google Search)**: se inyecta y extrae datos de listas cargadas dentro de frames en resultados orgánicos de Google (Local Finder).
 - **Automatización del feed**: recorre la lista haciendo clic en cada card con eventos sintéticos (compatibles con `jsaction` de Google, sin navegar fuera de la SPA), espera a que el panel de detalles cambie de local, scrollea el panel para forzar la carga del iframe y avanza al siguiente elemento.
 - **Fin de lista detectado**: si tras 3 scrolls consecutivos no aparecen elementos nuevos, el scraping termina solo.
-- **Deduplicación**: por URL de la card (o nombre + índice como fallback) durante el recorrido, y por URL + nombre en la vista previa del popup.
+- **Deduplicación**: por URL de la card (o nombre + índice como fallback) durante el recorrido y por URL + nombre al guardar resultados.
 - **Delay configurable**: deslizador de 2 a 10 segundos entre elementos (por defecto 3 s), recomendado para evitar bloqueos.
 - **Exportación flexible**: CSV con BOM UTF-8 (PapaParse), **JSON esquema v1** (ideal para agentes AI) o XLSX (SheetJS, hoja "Resultados Maps"). Archivo `google_maps_scrape_<timestamp>.csv|.json|.xlsx` con diálogo de guardado.
 - **Vista previa interactiva**: grilla Handsontable en el popup (ordenable, columnas redimensionables), limitada a 1000 filas; la exportación incluye todos los datos.
@@ -22,14 +28,21 @@ maps-scraper/
 ├── manifest.json         # Configuración de la extensión Chrome (MV3)
 ├── README.md             # Instrucciones de uso e instalación
 ├── src/
-│   ├── background.js     # Service Worker: recepción de items, badge y chequeo de estado web
+│   ├── background.js     # Service Worker: lote de búsquedas, contactos públicos y estado web
+│   ├── data/
+│   │   ├── categories.json       # Categorías del catálogo proporcionado
+│   │   ├── countries.json        # Países con datos postales
+│   │   └── locations/            # Índices postales comprimidos por país
 │   ├── selectors.js      # Centralización de selectores CSS y del contenedor de detalles
 │   ├── extractor.js      # Lógica pura de extracción del panel lateral e iframe de resultados
 │   ├── content.js        # Automatización: bucle de scraping, scrolls, clics y esperas
 │   └── popup/
 │       ├── popup.html    # Interfaz del Popup
 │       ├── popup.js      # Controlador de UI, vista previa y exportación
-│       └── popup.css     # Estilos (glassmorphism y dark mode)
+│       ├── popup.css     # Estilos del popup en tema oscuro
+│       ├── chamber-review.html # Formulario de revisión manual de Chamber
+│       ├── chamber-review.js   # Búsqueda asistida y guardado de datos confirmados
+│       └── chamber-review.css  # Estilos de la página de revisión
 └── lib/                  # Librerías vendidas (Handsontable, PapaParse, SheetJS, jQuery, Bootstrap)
 ```
 
@@ -45,25 +58,46 @@ maps-scraper/
 ## Cómo usar
 
 1. Buscá algún comercio o servicio en Google Maps (ej. "Spa in Boston") o hacé clic en "Ver todo" en una búsqueda de negocios de Google.
-2. Abrí el popup de la extensión haciendo clic en su ícono. Verá los contadores de *Items Detectados* e *Items Extraídos*.
-3. Ajustá el **delay** entre elementos (2–10 s, por defecto 3 s; delays altos reducen el riesgo de bloqueo).
-4. Hacé clic en **Iniciar**. La extensión recorre la lista automáticamente: clica cada card, espera que el panel muestre el local nuevo, scrollea el panel y captura sus datos (incluidos los resultados web del iframe y el estado del sitio).
-5. Podés detener en cualquier momento con **Detener**. Al terminar (o al detener), el estado pasa a *Done*.
-6. Revisá los datos en la grilla de vista previa (hasta 1000 filas; ordená y redimensioná columnas) y usá **Limpiar todo** si querés empezar de nuevo.
-7. Exportá con **Exportar CSV** o **Exportar Excel**; el navegador te pedirá dónde guardar el archivo.
+2. Abre el popup y elige **Usar resultados abiertos** para recorrer la lista actual, o **Crear búsquedas por lote** para generar consultas nuevas sin reemplazar tu pestaña.
+3. En modo lote, elige **Consulta directa** para escribir términos o **Categorías** para buscar en el catálogo, seleccionar categorías o activar grupos. Los grupos se asignan por palabras clave porque el catálogo original no incluye jerarquías.
+4. Elige un país para buscar por ciudad, región o código postal. Selecciona una o varias ubicaciones; también puedes activar **Usar ubicaciones personalizadas** y escribirlas, una por línea. Se ejecuta una búsqueda por cada combinación de término y ubicación. La opción de frase exacta pone el término entre comillas; Google sigue decidiendo la relevancia.
+5. Elige el **máximo por búsqueda** (1–5000, predeterminado 500) o activa **Sin límite**. Configura la pausa de 2–10 segundos entre locales.
+6. Selecciona qué recopilar: resultados web de Google, verificación del sitio y/o contactos que el negocio publica en su web. La búsqueda de contactos puede leer la portada y una página de contacto, si se encuentra.
+7. Haz clic en **Iniciar**. En modo lote se abre una pestaña dedicada y las consultas se procesan en secuencia; la pestaña original queda intacta. **Detener** cancela la consulta actual y las siguientes.
+8. Revisa los datos en la vista previa (virtualizada, ordenable y con columnas redimensionables) y usa **Limpiar todo** para vaciar la sesión.
+9. Para contrastar un negocio, selecciona su fila y pulsa **🏛 Chamber**. Pulsa **Buscar en Chamber**: la extensión consulta el buscador del directorio con el nombre y el estado del negocio, y lista las coincidencias ordenadas por similitud. Cada coincidencia abre la ficha `https://www.chamberofcommerce.com/<slug>` en otra pestaña; **Usar esta URL** la carga en el formulario y captura la ficha publicada. Si la consulta directa falla, la extensión abre el buscador en una pestaña de fondo y lee la respuesta. Cuando Chamber pide una verificación, aparece **Abrir búsqueda de Chamber manualmente**: abre los resultados en una pestaña visible, espera a que completes la verificación y captura la respuesta desde esa misma pestaña, así la lista se completa sola. Con la URL cargada, **Capturar ficha del perfil** lee la página del perfil (reutiliza la pestaña si ya está abierta), completa categoría, teléfono, email, web y descripción solo cuando están vacíos, y muestra dirección, horarios, valoración, reseñas, empleados, servicios, categorías, medios de pago, el texto del encabezado del perfil (`main > div.bg-light.p-0.p-md-4 > section`) y el de su bloque de detalle (`section > div > div:nth-child(2)`, sin repetir el listado de parecidos), y los establecimientos parecidos de ese bloque (`... > div:nth-child(2) > div`) con nombre, enlace, dirección, teléfono, valoración y cantidad de reseñas; si un dato ya cargado difiere, aparece como conflicto con un botón **Usar** para no reemplazarlo en silencio. Confirma manualmente la coincidencia y guarda solo los datos publicados. El estado, la URL del perfil, la fecha y los datos de la ficha se conservan junto a los campos de Chamber, separados de los datos originales de Google.
+10. Con el perfil cargado, **Capturar 15 reseñas** entra en `#ReviewSection`, pulsa una sola vez **Load More Reviews** (el propio enlace pide 15) y guarda esa tanda con autor, fecha, valoración, texto y respuesta del negocio cuando existe. Las reseñas se muestran en la página de revisión, se copian como texto plano con **Copiar reseñas** y se guardan junto con la revisión.
+11. Exporta CSV, JSON o Excel. Los contactos públicos aparecen en las columnas `Emails públicos`, `Teléfonos adicionales` y `Redes sociales`; los campos de Chamber aparecen como columnas independientes, incluidos dirección, horarios, valoración, reseñas, servicios, categorías, medios de pago, cantidad de empleados, texto del encabezado, detalle del encabezado, resumen de establecimientos parecidos, cantidad de reseñas capturadas y fecha de la última reseña. El JSON incluye además la lista completa de las reseñas y la de los establecimientos parecidos.
+
+## Cargar un export y filtrar prospectos desde el popup
+
+La vista previa ya no depende de una sesión de scraping viva: **📂 Cargar JSON** lee un `google_maps_scrape_*.json` (o cualquier array de locales) y reemplaza los resultados de la sesión. El archivo se valida y se sanea en el background (solo valores planos, sin `__proto__`/`constructor`, texto y arrays acotados) antes de guardarse. Si ya había locales cargados, el popup pide confirmación porque los reemplaza.
+
+Debajo del título queda una nota con el resultado real de la carga: `Cargados 107 locales · 24 sin web · 24 prospectos`. Los tres números son la verdad completa —cuántos entraron, cuántos no tienen sitio y cuántos quedaron marcados—, así que si el marcado no coincide con los sin web el motivo aparece escrito ahí mismo (`respetados por baja manual`), en vez de dejar un contador que no cierra.
+
+Al cargar un archivo, el popup aplica las mismas reglas que el dashboard —una sola fuente, `dashboard/dashboard-core.js`: adopta las marcas `prospect: true` que trae el archivo y marca los locales sin sitio web. **◆ Marcar prospecto** actúa sobre la fila seleccionada y **Solo prospectos N** filtra la grilla, con la fila marcada en ámbar. Las marcas y las bajas manuales viven en el `localStorage` de la extensión (`mapsScraper.prospects`, `mapsScraper.prospectSkips`), con la misma identidad que el dashboard (el `cid` de Maps si la URL lo trae como parámetro, si no host + ruta del local, y como último recurso nombre + dirección), y viajan en el JSON exportado: la marca puesta acá la adopta el dashboard al cargar el archivo, y al revés.
+
+**Las marcas no cruzan solas entre el dashboard y el popup.** El dashboard corre en `http://127.0.0.1:8000` y el popup en `chrome-extension://…`: son dos orígenes distintos, cada uno con su propio `localStorage`, y ninguno puede leer el del otro. El archivo es el canal. **Descargar JSON** en el dashboard escribe `prospect: true` en cada local marcado y el popup las adopta al cargar ese archivo; el export del popup hace lo mismo en sentido contrario. Por eso los dos conteos pueden diferir sin que haya un bug: cada uno lista lo que sabe. La nota de carga ahora informa `N sin web` y `M prospectos` sobre el total marcado, así el número del badge y el de la nota siempre coinciden.
+
+## Fuentes de datos geográficos
+
+Los índices postales por país se derivan de [outscraper/postal-codes-json-xml-csv](https://github.com/outscraper/postal-codes-json-xml-csv), que distribuye datos de [GeoNames](https://www.geonames.org/). Se incluyen solo código postal, localidad y región, en archivos gzip separados por país que la extensión descomprime al seleccionar un país. La fuente indica una actualización del 18 de junio de 2024.
+
+El conjunto está publicado bajo [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). Esta integración transforma y comprime los registros para su búsqueda local; se atribuyen los datos a GeoNames y la conversión a Outscraper. El catálogo de categorías se genera a partir del archivo proporcionado en `categories/categories.txt`.
 
 ## Export JSON y dashboard "Agent Inbox"
 
-Además de CSV/XLSX, el popup exporta **JSON con esquema versionado** (`schemaVersion: 1`): `meta` (fuente, fecha, cantidad, generador) + `results` con los 13 campos por local. Este formato es el que consumen agentes AI y el dashboard incluido.
+Además de CSV/XLSX, el popup exporta **JSON con esquema versionado** (`schemaVersion: 1`): `meta` (fuente, fecha, cantidad, generador) + `results` con los campos recopilados por local. Los nuevos campos de contacto son opcionales y conservan compatibilidad con exports anteriores.
 
 El dashboard vive en `dashboard/` (HTML/CSS/JS vanilla, sin build, sin CDN):
 
-1. Servilo con cualquier servidor estático, ej.: `python3 -m http.server 4173` dentro de `dashboard/`, y abrí `http://127.0.0.1:4173`.
+1. Servilo con `python3 dashboard/serve.py` (desde la raíz del repo) y abrí `http://127.0.0.1:8000/dashboard/`. El script manda `Cache-Control: no-store` a propósito: con `python3 -m http.server` no hay cabeceras de caché, Chrome cachea cada `.js` por separado y puede servir un `dashboard-core.js` viejo junto a un `dashboard.js` nuevo (el síntoma es un `ReferenceError` sobre una función que sí está en el archivo). Si ya tenías la página abierta, hacé una recarga dura (`Ctrl+Shift+R`) una vez.
 2. Cargá el export con **Cargar JSON** o arrastrando el `google_maps_scrape_*.json` a la ventana (arranca con datos demo).
 3. La bandeja califica cada local con una heurística explicable (rating + reseñas + teléfono + salud del sitio, máx. 92): 🔥 calientes, ⚠ con señal (sitio caído/bloqueado/parking), fríos.
-4. Cada local muestra su detalle con el **"por qué" del score** y su **JSON copiable** para pegarlo directo en un agente AI; **Copiar todos** copia el array filtrado. El botón **Abrir ficha ↗** abre la ficha completa en una pestaña nueva (`local.html`): señales del sitio y SEO (red social como web, HTTPS, salud), herramientas (PageSpeed, indexación site:), propuestas de automatización heurísticas, checklist on-page y prompt copiable para el agente.
-5. El botón **Vista tabla** muestra la misma data en tabla compacta.
-6. Acepta tanto el export JSON como los CSV viejos del scraper (mapeo de encabezados en español).
+4. Cada local muestra su detalle con el **"por qué" del score** y su **JSON copiable** para pegarlo directo en un agente AI; **Copiar todos** copia el array filtrado. **Buscar en Chamber** abre la página de resultados del directorio con el nombre y la ubicación del negocio: cada coincidencia es un perfil clicable, sin pasar por el JSON. Dentro de *Avanzado* queda el flujo por `slug`: abrir la respuesta JSON, pegarla y listar los perfiles como `https://www.chamberofcommerce.com/<slug>`. La búsqueda y selección son manuales y no intentan superar verificaciones del sitio. El botón **Abrir ficha ↗** abre la ficha completa en una pestaña nueva (`local.html`): señales del sitio y SEO (red social como web, HTTPS, salud), herramientas (PageSpeed, indexación site:), propuestas de automatización heurísticas, checklist on-page y prompt copiable para el agente. Cuando el export trae datos de Chamber, el panel y la ficha muestran el **perfil capturado**: estado, categoría, descripción, contacto, horarios, valoración, servicios, pagos, empleados, ruta del directorio, encabezado y su detalle, establecimientos parecidos y las reseñas guardadas.
+5. **◆ Marcar prospecto** (en el panel y en la ficha) guarda el local como prospecto en el navegador; el chip **◆ Prospectos** filtra la bandeja y la tabla, y la marca viaja como `prospect: true` en el JSON copiado. Al cargar un export, los locales sin sitio web se marcan como prospectos automáticamente (el demo no, para no sembrar el store con datos ficticios), y **una baja manual se respeta**: queda registrada en `mapsScraper.prospectSkips` y el marcado automático no la revierte. El botón **◆ Marcar sin web · N** es la acción explícita: marca a mano los que faltan y, si apretás, también revierte las bajas (N = los que faltan; se deshabilita cuando no queda ninguno). La identidad se resuelve por el `cid` de Maps si la URL lo trae, si no por host + ruta del local, y como último recurso por nombre + dirección, así que sobrevive a recargas y a distintos exports. **Descargar JSON** baja el array filtrado con `prospect: true` en cada local marcado: ese archivo es lo que permite llevarle las marcas a la extensión, porque cada origen tiene su propio `localStorage`.
+6. El botón **Vista tabla** muestra la misma data en tabla compacta, con la columna de estado de Chamber.
+7. Acepta tanto el export JSON como los CSV viejos del scraper (mapeo de encabezados en español, incluidas las columnas de Chamber).
 
 ## Dominios soportados
 
@@ -71,14 +105,15 @@ El content script se inyecta en `/maps/*` y `/search*` de: google.com, google.es
 
 ## Arquitectura técnica (resumen)
 
-- El **popup** orquesta: envía `startScraping`/`stopScraping` al content script y recibe `itemScraped`/`scrapingProgress`/`scrapingFinished`.
+- El **popup** configura el origen, el plan de consultas, el límite y los enriquecimientos. El lote se ejecuta en una pestaña dedicada y el service worker avanza entre búsquedas.
 - El **content script** (`content.js`) ejecuta el bucle: clic sintético sobre la card (`mousedown`/`mouseup`/`click` con coordenadas, no `anchor.click()`, para no perder la SPA), espera activa (polling) a que el `h1` del panel cambie al nuevo local, scroll multi-vector del panel (`scrollTop` + `WheelEvent` + `KeyboardEvent` PageDown) y espera del iframe `rvN3ke`.
 - El **extractor** (`extractor.js`) normaliza rating (coma→punto), reseñas (solo dígitos), resuelve redirecciones `google.com/url?q=`, y lee el iframe probando tarjetas `.qbsh5d`, selectores estándar y dos fallbacks por enlaces.
-- El **service worker** (`background.js`) mantiene los datos en memoria, actualiza el badge y verifica el estado del sitio de cada local (fetch con timeout de 7 s y UA de Chrome desktop).
+- El **service worker** (`background.js`) mantiene los resultados y el estado del lote en `chrome.storage.session`, actualiza el badge, verifica los sitios seleccionados, busca contactos públicos en la portada y una página de contacto cuando está disponible, y guarda las revisiones manuales de Chamber.
 
 ## Limitaciones y notas técnicas
 
-- **Estado en RAM**: los datos extraídos viven en la memoria del service worker; si Chrome lo reinicia (MV3 lo hace periódicamente), los datos no exportados se pierden. Exportá pronto.
+- **Datos de sesión**: los resultados se conservan en `chrome.storage.session` aunque Chrome reinicie el service worker; se eliminan al terminar la sesión del navegador o al limpiar los resultados. Exportá los datos que quieras conservar.
+- **Contactos incompletos**: solo se devuelven datos visibles en HTML público y enlaces telefónicos/sociales del sitio; una página dinámica, un bloqueo o una dirección no publicada pueden dejar esos campos vacíos. No hay proveedor de enriquecimiento pago conectado ni se inventan razón social o empleados.
 - **Iframes localizados o cross-origin**: si el iframe `rvN3ke` carga un dominio distinto o una variante localizada, la columna *Resultados Web* puede venir vacía.
 - **Selectores CSS frágiles**: Google cambia su DOM con frecuencia. Todos los selectores están centralizados en `src/selectors.js` y los fallbacks en `extractor.js`/`content.js` para actualizarlos en un solo lugar.
 - **Detección de dominio en el popup**: el aviso de "no estás en Google" cubre google.com/.es/.co; en otros TLDs puede advertir en consola aunque estés en un dominio soportado.

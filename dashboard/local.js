@@ -127,6 +127,105 @@ function buildPrompt(rec, signals) {
   ].join("\n");
 }
 
+/* ── Prospecto (marca manual compartida con el dashboard) ───────────────── */
+function syncProspectButton(rec) {
+  const btn = el("prospectBtn");
+  if (!btn) return;
+  btn.hidden = !rec;
+  if (!rec) return;
+  const on = !!rec._prospect;
+  btn.textContent = on ? "◆ Prospecto · quitar" : "◆ Marcar como prospecto";
+  btn.setAttribute("aria-pressed", String(on));
+  btn.classList.toggle("on", on);
+}
+
+/* ── Chamber of Commerce: perfil capturado desde la extensión ───────────── */
+function chamberBreadcrumb(rec) {
+  const list = Array.isArray(rec.chamberOfCommerceBreadcrumbList) ? rec.chamberOfCommerceBreadcrumbList : [];
+  if (!list.length) return rec.chamberOfCommerceBreadcrumb ? esc(rec.chamberOfCommerceBreadcrumb) : "";
+  return list.map(item => item.url
+    ? `<a href="${esc(item.url)}" target="_blank" rel="noopener">${esc(item.name)}</a>`
+    : esc(item.name)).join(' <span class="crumb-sep">›</span> ');
+}
+
+function chamberCard(rec) {
+  if (!hasChamber(rec)) return "";
+  const status = rec.chamberOfCommerceStatus || "Sin revisar";
+  const ok = status === "Verificado";
+
+  const rows = CHAMBER_FIELDS
+    .filter(([, key]) => key !== "chamberOfCommerceBreadcrumb")
+    .map(([label, key]) => {
+      const value = key === "chamberOfCommerceCheckedAt" ? fmtDate(rec[key]) : String(rec[key] || "").trim();
+      if (!value) return "";
+      const display = key === "chamberOfCommerceWebsite"
+        ? `<a href="${esc(value)}" target="_blank" rel="noopener">${esc(hostOf(value))}</a>`
+        : esc(value);
+      return `<dt>${esc(label)}</dt><dd>${display}</dd>`;
+    }).join("");
+
+  const breadcrumb = chamberBreadcrumb(rec);
+  const profile = rec.chamberOfCommerceUrl
+    ? `<a href="${esc(rec.chamberOfCommerceUrl)}" target="_blank" rel="noopener noreferrer">Ver perfil en Chamber ↗</a>`
+    : "";
+  const header = rec.chamberOfCommerceHeader
+    ? `<section><h3>Encabezado del perfil</h3><p class="cd-text">${esc(rec.chamberOfCommerceHeader)}</p></section>`
+    : "";
+  const detail = rec.chamberOfCommerceHeaderDetail
+    ? `<section><h3>Detalle del encabezado</h3><p class="cd-text">${esc(rec.chamberOfCommerceHeaderDetail)}</p></section>`
+    : "";
+
+  const similar = chamberSimilar(rec);
+  const similarSection = similar.length
+    ? `<section>
+        <h3>Establecimientos parecidos (${similar.length})</h3>
+        <ul class="similar-list">${similar.map(item => {
+          const meta = [
+            item.rating ? `★ ${item.rating}` : "",
+            item.reviews ? `${item.reviews} reseñas` : "",
+            item.phone || ""
+          ].filter(Boolean).join(" · ");
+          return `<li>
+            ${item.url
+              ? `<a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">${esc(item.name || hostOf(item.url))}</a>`
+              : esc(item.name || "(sin nombre)")}
+            ${meta ? `<span class="cd-meta">${esc(meta)}</span>` : ""}
+            ${item.address ? `<span class="cd-addr">${esc(item.address)}</span>` : ""}
+          </li>`;
+        }).join("")}
+      </ul>
+    </section>`
+    : (rec.chamberOfCommerceSimilarSummary
+      ? `<section><h3>Establecimientos parecidos</h3><p class="cd-text">${esc(rec.chamberOfCommerceSimilarSummary)}</p></section>`
+      : "");
+
+  const reviews = chamberReviews(rec);
+  const reviewsSection = reviews.length
+    ? `<section>
+        <h3>Reseñas capturadas (${reviews.length})${rec.chamberOfCommerceReviewsLatest ? ` · última ${esc(fmtDate(rec.chamberOfCommerceReviewsLatest))}` : ""}</h3>
+        <ul class="review-list">${reviews.map(review => `
+          <li>
+            <div class="review-meta"><b>${esc(review.author || "Anónimo")}</b>${review.rating ? ` <span class="review-rating">★ ${esc(review.rating)}</span>` : ""}${[review.source, review.date || review.isoDate].filter(Boolean).length ? ` <span class="review-origin">${esc([review.source, review.date || review.isoDate].filter(Boolean).join(" · "))}</span>` : ""}</div>
+            <p class="review-text">${esc(review.text || "")}</p>
+            ${review.response ? `<p class="review-response"><b>Respuesta del negocio:</b> ${esc(review.response)}</p>` : ""}
+          </li>`).join("")}
+        </ul>
+      </section>`
+    : "";
+
+  return `
+    <section class="card chamber-card" aria-label="Chamber of Commerce">
+      <h2>Chamber of Commerce
+        <span class="pill ${ok ? "ok" : "warn"}"><i></i>${esc(status)}</span>
+        ${rec.chamberOfCommerceRating ? `<span class="cd-head">★ ${esc(rec.chamberOfCommerceRating)}${rec.chamberOfCommerceReviews ? ` · ${esc(rec.chamberOfCommerceReviews)} reseñas` : ""}</span>` : ""}
+      </h2>
+      ${profile ? `<p class="cd-link">${profile}</p>` : ""}
+      ${breadcrumb ? `<p class="crumbs">${breadcrumb}</p>` : ""}
+      ${rows ? `<dl class="kv">${rows}</dl>` : `<p class="note">El perfil está marcado como «${esc(status)}» y no tiene datos capturados.</p>`}
+      ${header}${detail}${similarSection}${reviewsSection}
+    </section>`;
+}
+
 /* ── Render ─────────────────────────────────────────────────────────────── */
 function fmtDate(v) {
   const s = String(v || "").trim();
@@ -139,6 +238,7 @@ function renderEmpty() {
   el("placeSub").textContent = "";
   el("statusPill").hidden = true;
   el("scoreBadge").hidden = true;
+  syncProspectButton(null);
   el("main").innerHTML = `
     <div class="empty">
       No hay un local seleccionado — abrilo desde la bandeja del dashboard.<br>
@@ -162,6 +262,7 @@ function renderFicha(rec) {
   badge.hidden = false;
   badge.className = "score-big s-" + rec._qual.band;
   badge.textContent = rec._qual.score + " / 92";
+  syncProspectButton(rec);
 
   const signals = buildSignals(rec);
   const proposals = buildProposals(rec);
@@ -213,6 +314,9 @@ function renderFicha(rec) {
           <dt>Categoría</dt><dd>${esc(rec.category || "—")}</dd>
           <dt>Dirección</dt><dd>${esc(rec.address || "—")}</dd>
           <dt>Teléfono</dt><dd>${esc(rec.phone || "—")}</dd>
+          <dt>Teléfonos adicionales</dt><dd>${esc(rec.additionalPhones || "—")}</dd>
+          <dt>Emails públicos</dt><dd>${esc(rec.emails || "—")}</dd>
+          <dt>Redes sociales</dt><dd>${esc(rec.socialProfiles || "—")}</dd>
           <dt>Sitio</dt><dd>${siteRow}</dd>
           <dt>Horarios</dt><dd>${esc(rec._hours || "—")}</dd>
           <dt>Plus Code</dt><dd>${esc(rec.plusCode || "—")}</dd>
@@ -253,7 +357,8 @@ function renderFicha(rec) {
           </div>
         </section>
       </section>
-    </div>`;
+    </div>
+    ${chamberCard(rec)}`;
 
   el("copyJsonBtn").addEventListener("click", () => copyText(JSON.stringify(cleanRecord(rec), null, 2)));
   el("copyPromptBtn").addEventListener("click", () => copyText(buildPrompt(rec, signals)));
@@ -284,6 +389,25 @@ function showToast(msg) {
 }
 
 /* ── Arranque ───────────────────────────────────────────────────────────── */
+let current = null;
 const raw = readSelected();
-if (raw) renderFicha(normalizeRecord(raw));
-else renderEmpty();
+if (raw) {
+  current = normalizeRecord(raw);
+  renderFicha(current);
+} else {
+  renderEmpty();
+}
+
+el("prospectBtn").addEventListener("click", () => {
+  if (!current) return;
+  const next = !current._prospect;
+  if (!toggleProspect(current, next)) {
+    showToast("No se pudo guardar la marca: el almacenamiento del navegador está lleno");
+    return;
+  }
+  current._prospect = next;
+  syncProspectButton(current);
+  showToast(current._prospect
+    ? `${current.name || "Local"} marcado como prospecto`
+    : `${current.name || "Local"} ya no es prospecto`);
+});

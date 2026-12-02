@@ -121,25 +121,237 @@ function qualify(rec, st) {
   return { score, band, why };
 }
 
-function normalizeRecord(raw) {
+/* ── Prospectos (selección manual, persistida en el navegador) ──────────────
+   El export no trae esta marca: es una decisión del usuario y sobrevive a
+   recargas y a distintos exports porque la clave es estable (cid de Maps o
+   nombre + dirección). */
+
+const PROSPECTS_KEY = "mapsScraper.prospects";
+// Bajas manuales: un local que el usuario desmarcó no vuelve a marcarse solo al
+// recargar un export. Se guarda aparte para no contaminar el mapa de prospectos.
+const PROSPECT_SKIPS_KEY = "mapsScraper.prospectSkips";
+
+/** Identidad estable del local: el cid de Maps o, si falta, nombre + dirección. */
+function prospectKey(rec) {
+  const raw = String((rec && rec.mapsUrl) || "").trim();
+  if (raw) {
+    try {
+      const url = new URL(raw);
+      const cid = (url.searchParams.get("cid") || "").trim();
+      if (cid) return "cid:" + cid;
+      return (url.hostname + url.pathname).toLowerCase().replace(/\/+$/, "");
+    } catch { /* URL rara: cae al nombre */ }
+  }
+  const name = String((rec && rec.name) || "").trim().toLowerCase();
+  const addr = String((rec && rec.address) || "").trim().toLowerCase();
+  return (name + " | " + addr).replace(/\s+/g, " ").slice(0, 300);
+}
+
+function readProspects() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PROSPECTS_KEY) || "{}");
+    return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  } catch { return {}; }
+}
+
+function writeProspects(map) {
+  try { localStorage.setItem(PROSPECTS_KEY, JSON.stringify(map)); return true; }
+  catch { return false; }
+}
+
+/** Bajas manuales: claves que no deben volver a marcarse automáticamente. */
+function readProspectSkips() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PROSPECT_SKIPS_KEY) || "{}");
+    return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  } catch { return {}; }
+}
+
+function writeProspectSkips(map) {
+  try { localStorage.setItem(PROSPECT_SKIPS_KEY, JSON.stringify(map)); return true; }
+  catch { return false; }
+}
+
+/**
+ * Marca o desmarca un local. Devuelve `true` solo si ambas escrituras
+ * persistieron: si `localStorage` está lleno, el llamador tiene que avisar en
+ * vez de mostrar un éxito que se pierde al recargar.
+ */
+function toggleProspect(rec, on) {
+  const map = readProspects();
+  const skips = readProspectSkips();
+  const key = prospectKey(rec);
+  if (on) {
+    map[key] = { name: rec.name || "", address: rec.address || "", at: new Date().toISOString() };
+    delete skips[key];
+  } else {
+    delete map[key];
+    skips[key] = { at: new Date().toISOString() };
+  }
+  const okProspects = writeProspects(map);
+  const okSkips = writeProspectSkips(skips);
+  return okProspects && okSkips;
+}
+
+/**
+ * Marca como prospectos los registros cargados que no tienen sitio web.
+ * Devuelve cuántos se agregaron: los que ya estaban marcados o los que el
+ * usuario dio de baja a mano no cuentan. Devuelve `-1` si no se pudo escribir.
+ * Con `{ force: true }` (acción explícita del usuario) las bajas se revierten.
+ */
+function markProspectsWithoutWebsite(records, opts) {
+  const force = !!(opts && opts.force);
+  const map = readProspects();
+  const skips = readProspectSkips();
+  const at = new Date().toISOString();
+  let added = 0;
+  let skipsChanged = 0;
+  for (const rec of records || []) {
+    if (!rec || rec.website) continue;
+    if (!String(rec.name || "").trim()) continue;   // sin nombre la clave sería basura (" | ")
+    const key = prospectKey(rec);
+    if (!key || map[key]) continue;
+    if (skips[key]) {
+      if (!force) continue;                         // respeta la baja manual
+      delete skips[key];
+      skipsChanged += 1;
+    }
+    map[key] = { name: rec.name || "", address: rec.address || "", at };
+    added += 1;
+  }
+  const okProspects = added ? writeProspects(map) : true;
+  const okSkips = skipsChanged ? writeProspectSkips(skips) : true;
+  if (!okProspects || !okSkips) return -1;
+  return added;
+}
+
+/** "1 local" / "24 locales": evita textos como "1 prospectos". */
+function pluralCount(n, singular, plural) {
+  return `${n} ${n === 1 ? singular : plural}`;
+}
+
+/**
+ * Foto del estado de prospectos de un conjunto de registros. Sirve para que la
+ * interfaz diga la verdad completa: cuántos no tienen web, cuántos quedaron
+ * marcados y cuántos quedan afuera por una baja manual. Sin esto, un marcado
+ * que no cuadra con el total se ve como un número misterioso.
+ */
+function prospectStats(records) {
+  const map = readProspects();
+  const skips = readProspectSkips();
+  const seen = new Set();
+  const seenAll = new Set();
+  let withoutWebsite = 0;
+  let marked = 0;
+  let markedTotal = 0;
+  let skipped = 0;
+  for (const rec of records || []) {
+    if (!rec) continue;
+    // `markedTotal` cuenta todo local marcado del conjunto cargado, tenga sitio
+    // o no. El badge del popup lista exactamente eso, y las marcas que vienen de
+    // un archivo exportado por el dashboard incluyen locales con sitio: sin este
+    // número la nota diría 24 mientras el badge mostraba 32.
+    const key = prospectKey(rec);
+    if (key && !seenAll.has(key)) {
+      seenAll.add(key);
+      if (map[key]) markedTotal += 1;
+    }
+    if (rec.website) continue;
+    if (!String(rec.name || "").trim()) continue;
+    if (!key || seen.has(key)) continue;   // un local repetido cuenta una vez
+    seen.add(key);
+    withoutWebsite += 1;
+    if (map[key]) marked += 1;
+    else if (skips[key]) skipped += 1;
+  }
+  return { withoutWebsite, marked, markedTotal, skipped };
+}
+
+/**
+ * Adopta las marcas `prospect: true` que trae un archivo (export de otra
+ * sesión, del dashboard o de la extensión). Revierte la baja manual de esas
+ * claves: si el archivo dice que son prospectos, mandan.
+ * Devuelve cuántas claves nuevas agregó, o `-1` si no se pudo persistir.
+ */
+function adoptProspectFlags(records) {
+  const map = readProspects();
+  const skips = readProspectSkips();
+  const at = new Date().toISOString();
+  let added = 0;
+  for (const rec of records || []) {
+    if (!rec || rec.prospect !== true) continue;
+    if (!String(rec.name || "").trim()) continue;
+    const key = prospectKey(rec);
+    if (!key || map[key]) continue;
+    map[key] = { name: rec.name || "", address: rec.address || "", at };
+    delete skips[key];
+    added += 1;
+  }
+  if (added) {
+    if (!writeProspects(map) || !writeProspectSkips(skips)) return -1;
+  }
+  return added;
+}
+
+/* ── Chamber of Commerce: campos publicados en la ficha del perfil ────────── */
+
+const CHAMBER_FIELDS = [
+  ["Categoría", "chamberOfCommerceCategory"],
+  ["Dirección", "chamberOfCommerceAddress"],
+  ["Teléfono", "chamberOfCommercePhone"],
+  ["Email", "chamberOfCommerceEmail"],
+  ["Web", "chamberOfCommerceWebsite"],
+  ["Horarios", "chamberOfCommerceHours"],
+  ["Valoración", "chamberOfCommerceRating"],
+  ["Reseñas publicadas", "chamberOfCommerceReviews"],
+  ["Empleados", "chamberOfCommerceEmployees"],
+  ["Pagos", "chamberOfCommercePayment"],
+  ["Servicios", "chamberOfCommerceServices"],
+  ["Categorías", "chamberOfCommerceCategories"],
+  ["Ruta del directorio", "chamberOfCommerceBreadcrumb"],
+  ["Revisado", "chamberOfCommerceCheckedAt"]
+];
+
+function chamberReviews(rec) {
+  return Array.isArray(rec && rec.chamberOfCommerceReviewList) ? rec.chamberOfCommerceReviewList : [];
+}
+
+function chamberSimilar(rec) {
+  return Array.isArray(rec && rec.chamberOfCommerceSimilarList) ? rec.chamberOfCommerceSimilarList : [];
+}
+
+/** ¿La ficha tiene algún dato del perfil de Chamber? */
+function hasChamber(rec) {
+  if (!rec) return false;
+  if (rec.chamberOfCommerceStatus) return true;
+  if (CHAMBER_FIELDS.some(([, key]) => rec[key])) return true;
+  return !!(rec.chamberOfCommerceHeader || rec.chamberOfCommerceHeaderDetail ||
+    rec.chamberOfCommerceSimilarSummary || chamberReviews(rec).length || chamberSimilar(rec).length);
+}
+
+function normalizeRecord(raw, prospects) {
   const rec = { ...raw };
+  delete rec.prospect; // la marca vive en el store, no en el registro de entrada
   const st = classifyStatus(rec);
+  const map = prospects || readProspects();
   return {
     ...rec,
     _status: st,
     _qual: qualify(rec, st),
     _webResults: parseWebResults(rec.webResults),
     _hours: hoursText(rec.hours),
-    _kind: siteKind(rec.website)
+    _kind: siteKind(rec.website),
+    _prospect: Object.hasOwn(map, prospectKey(rec))
   };
 }
 
 /** Registro limpio para hand-off: sin campos internos, webResults ya estructurado. */
 function cleanRecord(rec) {
-  const { _status, _qual, _webResults, _hours, _kind, ...clean } = rec;
+  const { _id, _status, _qual, _webResults, _hours, _kind, _prospect, ...clean } = rec;
   if (_webResults.length) clean.webResults = _webResults;
   if (_hours) clean.hours = Array.isArray(rec.hours) ? rec.hours : _hours;
   if (!clean.website && "website" in clean) clean.website = "";
+  if (_prospect) clean.prospect = true;
   return clean;
 }
 
@@ -162,7 +374,48 @@ const DEMO = {
   schemaVersion: 1,
   meta: { source: "https://www.google.com/maps/search/cafeter%C3%ADas+de+especialidad+Montevideo", scrapedAt: "2026-11-09T07:51:10Z", count: 16, generator: "maps-scraper 1.0.0" },
   results: [
-    { name:"Café Mokka", rating:4.7, reviews:812, category:"Cafetería de especialidad", address:"Av. Rivera 2043, Pocitos", phone:"+598 2 622 4455", website:"https://cafemokka.uy", webStatus:"Activa", plusCode:"48V4+3X Montevideo", hours:"Lun–Vie 07:30–20:00 · Sáb 08:00–21:00 · Dom 09:00–14:00", mapsUrl:"https://maps.google.com/?cid=182294455", webResults:"Café Mokka — tueste de especialidad | https://cafemokka.uy | Tostamos en pequeñas series cada semana. Envíos en Montevideo.", scrapedAt:"2026-11-09T07:45:31Z" },
+    { name:"Café Mokka", rating:4.7, reviews:812, category:"Cafetería de especialidad", address:"Av. Rivera 2043, Pocitos", phone:"+598 2 622 4455", website:"https://cafemokka.uy", webStatus:"Activa", plusCode:"48V4+3X Montevideo", hours:"Lun–Vie 07:30–20:00 · Sáb 08:00–21:00 · Dom 09:00–14:00", mapsUrl:"https://maps.google.com/?cid=182294455", webResults:"Café Mokka — tueste de especialidad | https://cafemokka.uy | Tostamos en pequeñas series cada semana. Envíos en Montevideo.", scrapedAt:"2026-11-09T07:45:31Z",
+      // Ficha de Chamber capturada desde el perfil (así se ve el bloque completo).
+      chamberOfCommerceStatus: "Verificado",
+      chamberOfCommerceUrl: "https://www.chamberofcommerce.com/business-directory/uruguay/montevideo/coffee-shop/182294455-cafe-mokka",
+      chamberOfCommerceCategory: "Coffee Shop",
+      chamberOfCommerceDescription: "Cafetería de especialidad con tueste propio. Granos de origen, métodos filtrados y venta para llevar.",
+      chamberOfCommerceEmail: "hola@cafemokka.uy",
+      chamberOfCommercePhone: "+598 2 622 4455",
+      chamberOfCommerceWebsite: "https://cafemokka.uy",
+      chamberOfCommerceAddress: "Av. Rivera 2043, Montevideo 11200",
+      chamberOfCommerceHours: "Mon-Fri 7:30 AM-8:00 PM; Sat 8:00 AM-9:00 PM; Sun 9:00 AM-2:00 PM",
+      chamberOfCommerceRating: "4.7",
+      chamberOfCommerceReviews: "812",
+      chamberOfCommerceServices: "Tueste propio; Venta de café en grano; Cursos de barismo",
+      chamberOfCommerceCategories: "Coffee Shops; Cafes; Coffee & Espresso Restaurants",
+      chamberOfCommercePayment: "Cash; Visa; Mastercard",
+      chamberOfCommerceEmployees: "12",
+      chamberOfCommerceHeader: "Café Mokka Coffee Shop 4.7 out of 5 stars (812 reviews) CALL DIRECTIONS VISIT WEBSITE",
+      chamberOfCommerceHeaderDetail: "Contact Info +598 2 622 4455 hola@cafemokka.uy Av. Rivera 2043, Montevideo 11200 Open Now · Closes 8:00 PM",
+      chamberOfCommerceSimilarList: [
+        { name:"Bruma Coffee", url:"https://www.chamberofcommerce.com/business-directory/uruguay/montevideo/coffee-shop/993812774-bruma-coffee", address:"Bvar. España 2312, Montevideo 11300", phone:"+598 2 710 8890", rating:"4.5", reviews:"431" },
+        { name:"La Pausa Café", url:"https://www.chamberofcommerce.com/business-directory/uruguay/montevideo/coffee-shop/221843606-la-pausa-cafe", address:"Juan Benito Blanco 890, Montevideo 11300", phone:"+598 2 712 0433", rating:"4.6", reviews:"538" }
+      ],
+      chamberOfCommerceSimilarCount: 2,
+      chamberOfCommerceSimilarSummary: "Bruma Coffee (4.5, 431 res.) | La Pausa Café (4.6, 538 res.)",
+      chamberOfCommerceReviewList: [
+        { author:"Lucía Fernández", date:"Mar 29th, 2026", isoDate:"2026-03-29", source:"Google", rating:"5", text:"El flat white más consistente de Pocitos. El tueste se nota fresco y el equipo sabe explicar cada origen.", response:"¡Gracias, Lucía! Nos alegra que disfrutes el flat white." },
+        { author:"Martín Silva", date:"Feb 14th, 2026", isoDate:"2026-02-14", source:"Google", rating:"4", text:"Buen café y ambiente tranquilo para trabajar. Le falta un poco más de enchufes en la barra.", response:"" }
+      ],
+      chamberOfCommerceReviewCount: 2,
+      chamberOfCommerceReviewsLatest: "2026-03-29",
+      chamberOfCommerceCheckedAt: "2026-11-09T07:52:00Z",
+      chamberOfCommerceBreadcrumb: "Home > Business Directory > Uruguay > Montevideo > Coffee Shop > Café Mokka",
+      chamberOfCommerceBreadcrumbList: [
+        { position:1, name:"Home", url:"https://www.chamberofcommerce.com" },
+        { position:2, name:"Business Directory", url:"https://www.chamberofcommerce.com/business-directory" },
+        { position:3, name:"Uruguay", url:"https://www.chamberofcommerce.com/business-directory/uruguay" },
+        { position:4, name:"Montevideo", url:"https://www.chamberofcommerce.com/business-directory/uruguay/montevideo" },
+        { position:5, name:"Coffee Shop", url:"https://www.chamberofcommerce.com/business-directory/uruguay/montevideo/coffee-shop" },
+        { position:6, name:"Café Mokka", url:"https://www.chamberofcommerce.com/business-directory/uruguay/montevideo/coffee-shop/182294455-cafe-mokka" }
+      ]
+    },
     { name:"Bruma Coffee", rating:4.5, reviews:431, category:"Cafetería de especialidad", address:"Bvar. España 2312, Pocitos", phone:"+598 2 710 8890", website:"https://brumacoffee.uy", webStatus:"Activa", plusCode:"48G8+2Q Montevideo", hours:"Lun–Sáb 08:00–19:00 · Dom cerrado", mapsUrl:"https://maps.google.com/?cid=993812774", webResults:"", scrapedAt:"2026-11-09T07:45:52Z" },
     { name:"Tostado Bar", rating:4.8, reviews:1204, category:"Cafetería de especialidad", address:"Guayabos 1580, Cordón", phone:"099 611 223", website:"https://tostadobar.uy", webStatus:"Activa", plusCode:"48M9+VF Montevideo", hours:"Todos los días 08:00–22:00", mapsUrl:"https://maps.google.com/?cid=447120938", webResults:"Tostado Bar · menú y reservas | https://tostadobar.uy/menu | Brunch todo el día, flat whites y V60.", scrapedAt:"2026-11-09T07:46:14Z" },
     { name:"Grano Fino", rating:4.2, reviews:167, category:"Cafetería", address:"Canelones 2210, Cordón", phone:"", website:"", webStatus:"No tiene web", plusCode:"48M7+9K Montevideo", hours:"Lun–Vie 07:00–18:00", mapsUrl:"https://maps.google.com/?cid=662913480", webResults:"", scrapedAt:"2026-11-09T07:46:37Z" },

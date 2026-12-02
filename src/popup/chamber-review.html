@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Revisión de Chamber of Commerce</title>
+  <link rel="stylesheet" href="chamber-review.css">
+</head>
+<body>
+  <main class="review-shell">
+    <header class="page-header">
+      <a class="back-link" href="popup.html">Maps Scraper</a>
+      <p class="eyebrow">Enriquecimiento manual</p>
+      <h1>Revisar en Chamber of Commerce</h1>
+      <p class="intro">Busca el negocio, confirma que sea el perfil correcto y captura la ficha publicada: la extensión completa categoría, teléfono, email, web y descripción, y lista dirección, horarios, valoración, servicios y medios de pago para que refuerces el registro. Si un dato ya cargado difiere, elegís vos cuál conservar. Confirmá siempre la coincidencia antes de guardar.</p>
+    </header>
+
+    <section class="business-card" aria-labelledby="businessTitle">
+      <div>
+        <p class="section-label">Negocio seleccionado en Google Maps</p>
+        <h2 id="businessTitle">Cargando negocio…</h2>
+        <p id="businessAddress" class="muted"></p>
+      </div>
+      <a id="mapsLink" class="secondary-link" target="_blank" rel="noopener noreferrer" hidden>Abrir en Maps</a>
+    </section>
+
+    <search class="search-panel" aria-labelledby="searchTitle">
+      <div>
+        <h2 id="searchTitle">1. Encuentra el perfil</h2>
+        <p class="muted">Consultamos el directorio con el nombre del negocio y su estado, y listamos los perfiles que aparecen. Compara nombre y dirección antes de confirmar.</p>
+      </div>
+      <button id="searchChamberBtn" class="button button-secondary" type="button" disabled>Buscar en Chamber</button>
+    </search>
+
+    <section class="chamber-matches" aria-labelledby="chamberMatchesTitle">
+      <h2 id="chamberMatchesTitle" class="section-label">Coincidencias en Chamber</h2>
+      <p id="chamberMatchStatus" class="match-status" role="status" aria-live="polite">Aún no buscamos. Pulsa «Buscar en Chamber».</p>
+      <ul id="chamberMatches" class="match-list"></ul>
+      <p id="chamberMatchFallback" class="fallback-link" hidden></p>
+    </section>
+
+    <form id="reviewForm" aria-labelledby="formTitle">
+      <h2 id="formTitle">2. Registra lo que verificaste</h2>
+
+      <label class="field">
+        <span>Resultado de la revisión <strong aria-hidden="true">*</strong></span>
+        <select id="reviewStatus" name="status" required>
+          <option value="">Selecciona una opción</option>
+          <option value="Verificado">Encontré el perfil correcto</option>
+          <option value="Sin coincidencia">No encontré una coincidencia</option>
+        </select>
+        <small>Si no puedes confirmar que sea el mismo negocio, marca “No encontré una coincidencia”.</small>
+      </label>
+
+      <fieldset id="profileFields" disabled>
+        <legend>Datos publicados en el perfil confirmado</legend>
+        <label class="field">
+          <span>URL del perfil <strong aria-hidden="true">*</strong></span>
+          <input id="profileUrl" name="profileUrl" type="url" inputmode="url" autocomplete="url" maxlength="2048" aria-describedby="profileUrlHelp" required>
+          <small id="profileUrlHelp">Debe ser una dirección HTTPS de chamberofcommerce.com.</small>
+        </label>
+
+        <div class="profile-capture">
+          <button id="captureProfileBtn" class="button button-secondary" type="button">Capturar ficha del perfil</button>
+          <p id="captureStatus" class="capture-status" role="status" aria-live="polite">Aún no leímos la ficha del perfil.</p>
+        </div>
+        <ul id="captureDetails" class="capture-details" aria-label="Datos detectados en el perfil" hidden></ul>
+
+        <div class="profile-capture">
+          <button id="captureReviewsBtn" class="button button-secondary" type="button">Capturar 15 reseñas</button>
+          <p id="reviewsStatus" class="capture-status" role="status" aria-live="polite">Aún no leímos las reseñas.</p>
+        </div>
+        <section id="reviewsPanel" class="reviews-panel" aria-label="Reseñas capturadas" hidden>
+          <div class="reviews-head">
+            <p id="reviewsSummary" class="reviews-summary"></p>
+            <button id="copyReviewsBtn" class="button button-secondary" type="button">Copiar reseñas</button>
+          </div>
+          <ol id="reviewsList" class="reviews-list"></ol>
+        </section>
+
+        <div class="field-grid">
+          <label class="field">
+            <span>Categoría publicada</span>
+            <input id="category" name="category" type="text" maxlength="200">
+          </label>
+          <label class="field">
+            <span>Teléfono publicado</span>
+            <input id="phone" name="phone" type="tel" autocomplete="tel" maxlength="100">
+          </label>
+          <label class="field">
+            <span>Email publicado</span>
+            <input id="email" name="email" type="email" autocomplete="email" maxlength="500">
+          </label>
+          <label class="field">
+            <span>Sitio web publicado</span>
+            <input id="website" name="website" type="url" inputmode="url" autocomplete="url" maxlength="500">
+          </label>
+        </div>
+
+        <label class="field">
+          <span>Descripción publicada</span>
+          <textarea id="description" name="description" rows="4" maxlength="1200"></textarea>
+        </label>
+      </fieldset>
+
+      <p id="formMessage" class="message" aria-live="polite" hidden></p>
+      <div class="form-actions">
+        <button id="saveReviewBtn" class="button button-primary" type="submit" disabled>Guardar revisión</button>
+      </div>
+    </form>
+
+    <p id="loadError" class="message message-error" role="alert" hidden></p>
+  </main>
+  <script src="chamber-review.js"></script>
+</body>
+</html>
