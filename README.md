@@ -319,3 +319,11 @@ PapaParse (CSV), SheetJS/XLSX (Excel), Handsontable (grilla de vista previa), jQ
 ## Ética de scraping y responsabilidad
 
 Esta herramienta fue creada con fines académicos y de investigación. Se aconseja usar intervalos de espera razonables para no sobrecargar los servidores y respetar los Términos de Servicio de Google. Los datos que exportás son tu responsabilidad: no está incluida la verificación de bases legales de contacto ni el consentimiento de los negocios relevados.
+
+## Licencia
+
+[MIT](LICENSE) © 2026 Vhpm.
+
+El código de este repositorio —extensión, dashboard y scripts— está bajo MIT. Las librerías vendorizadas en `lib/` se incluyen sin modificaciones y conservan su licencia original (MIT en jQuery, PapaParse, Bootstrap y en la versión de Handsontable que está en el repo; SheetJS bajo Apache-2.0). Los índices postales derivados de GeoNames/Outscraper mantienen la atribución CC BY 4.0 descrita en [Fuentes de datos y licencias](#fuentes-de-datos-y-licencias).
+
+`categories/categories.txt` no trae un aviso de licencia propio: confirmá su procedencia antes de redistribuirlo como parte de un producto comercial.
