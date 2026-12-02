@@ -1,9 +1,10 @@
 # Plan de migración del frontend: retirar `lib/` y adoptar un stack moderno
 
-> Estado: plan aprobado en stack. Implementación no iniciada.
+> Estado: plan aprobado en stack. Implementación iniciada.
 > Fecha: 2026-12-02
 > Alcance: popup de la extensión, página de revisión de Chamber y dashboard local.
 > Decisión de stack: **Vue 3 + shadcn-vue** (confirmada por el dueño, 2026-12-02).
+> Ejecución: **Fase 0.1 completada** (jQuery eliminado: −88 KB, 0 usos).
 
 ## 1. Resumen ejecutivo
 
@@ -125,7 +126,7 @@ Cada fase es mergeable y deja el producto funcionando. Los tamaños son de PRs, 
 
 | # | Tarea | Detalle |
 | --- | --- | --- |
-| 0.1 | Borrar jQuery | Quitar `<script>` de `popup.html` y el archivo. Verificar que el popup abre igual. |
+| 0.1 | Borrar jQuery ✅ | Quitar `<script>` de `popup.html` y el archivo. Verificado: Handsontable y PapaParse solo lo detectan de forma condicional, así que no lo necesitan. |
 | 0.2 | Reemplazar Bootstrap | Migrar los 5 patrones usados (`btn`, `card`, `badge`, `row`, `container`) a clases propias en `popup.css`. Sin framework de CSS todavía si se quiere aislar el riesgo. |
 | 0.3 | Reemplazar XLSX | Sustituir por `write-excel-file` (4.1.1, MIT, 1 dependencia) para escribir; no se lee XLSX en ningún flujo. Alternativa: `exceljs` (4.4.0) si se necesita lectura futura. |
 | 0.4 | Handsontable → TanStack Table | `@tanstack/table-core` + render propio, o la tabla del catálogo shadcn si ya se adoptó Tailwind. Mantener el límite de 1000 filas y agregar virtualización. |

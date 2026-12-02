@@ -82,7 +82,7 @@ maps-scraper/
 │   ├── local.js|css|html       # Ficha detallada de un local
 │   ├── ejemplo-export.json     # Export de muestra (v2) para probar la carga
 │   └── serve.py                # Servidor estático con Cache-Control: no-store
-├── lib/                        # Librerías vendorizadas: jQuery 3.1.1, Handsontable, PapaParse, SheetJS, Bootstrap
+├── lib/                        # Librerías vendorizadas: Handsontable, PapaParse, SheetJS, Bootstrap
 ├── icons/                      # Íconos de la extensión (16/32/64/128)
 ├── categories/categories.txt   # Fuente del catálogo de categorías (Excel renombrado a .txt)
 ├── design/                     # Mockups HTML de referencia; no se usan en runtime
@@ -314,7 +314,7 @@ No hay `package.json`, bundler, linter ni tests automatizados. Editás el archiv
 
 ## Librerías incluidas (vendorizadas en `lib/`)
 
-PapaParse (CSV), SheetJS/XLSX (Excel), Handsontable (grilla de vista previa), jQuery 3.1.1 y Bootstrap CSS. Las versiones exactas están en el banner de cada archivo donde esté disponible.
+PapaParse (CSV), SheetJS/XLSX (Excel), Handsontable (grilla de vista previa) y Bootstrap CSS. Las versiones exactas están en el banner de cada archivo donde esté disponible. No hay jQuery: la extensión no lo usa.
 
 ## Ética de scraping y responsabilidad
 
@@ -324,6 +324,6 @@ Esta herramienta fue creada con fines académicos y de investigación. Se aconse
 
 [MIT](LICENSE) © 2026 Vhpm.
 
-El código de este repositorio —extensión, dashboard y scripts— está bajo MIT. Las librerías vendorizadas en `lib/` se incluyen sin modificaciones y conservan su licencia original (MIT en jQuery, PapaParse, Bootstrap y en la versión de Handsontable que está en el repo; SheetJS bajo Apache-2.0). Los índices postales derivados de GeoNames/Outscraper mantienen la atribución CC BY 4.0 descrita en [Fuentes de datos y licencias](#fuentes-de-datos-y-licencias).
+El código de este repositorio —extensión, dashboard y scripts— está bajo MIT. Las librerías vendorizadas en `lib/` se incluyen sin modificaciones y conservan su licencia original (MIT en PapaParse, Bootstrap y en la versión de Handsontable que está en el repo; SheetJS bajo Apache-2.0). Los índices postales derivados de GeoNames/Outscraper mantienen la atribución CC BY 4.0 descrita en [Fuentes de datos y licencias](#fuentes-de-datos-y-licencias).
 
 `categories/categories.txt` no trae un aviso de licencia propio: confirmá su procedencia antes de redistribuirlo como parte de un producto comercial.
