@@ -121,18 +121,52 @@ function qualify(rec, st) {
   return { score, band, why };
 }
 
-/* ── Prospectos (selección manual, persistida en el navegador) ──────────────
-   El export no trae esta marca: es una decisión del usuario y sobrevive a
-   recargas y a distintos exports porque la clave es estable (cid de Maps o
-   nombre + dirección). */
+/* ── Perfiles: identidad estable e índice durable ──────────────────────────
+   Cada local tiene un id derivado de su URL de Maps (`place:`, `ftid:` o
+   `cid:`), no de su posición ni de su nombre. Ese id es la llave del índice
+   `mapsScraper.profiles`, que guarda la decisión de prospecto, la baja manual y
+   el puntero a la ficha de Chamber. El mismo índice viaja en el JSON exportado:
+   por eso el archivo se puede editar y al cargarlo —en la extensión o en el
+   dashboard— se ve la misma información. */
 
+const PROFILES_KEY = "mapsScraper.profiles";
+// Stores v1 (una clave suelta por local). Se migran al índice y se descartan.
 const PROSPECTS_KEY = "mapsScraper.prospects";
-// Bajas manuales: un local que el usuario desmarcó no vuelve a marcarse solo al
-// recargar un export. Se guarda aparte para no contaminar el mapa de prospectos.
 const PROSPECT_SKIPS_KEY = "mapsScraper.prospectSkips";
 
-/** Identidad estable del local: el cid de Maps o, si falta, nombre + dirección. */
-function prospectKey(rec) {
+/** Tokens estables que Maps pone en la URL, en orden de preferencia. */
+function mapsPlaceToken(raw) {
+  const url = String(raw || "").trim();
+  if (!url) return "";
+  // `!19s` es el place id de Google (`ChIJ…`): estable entre sesiones y exports.
+  const place = (url.match(/!19s([^!?#]+)/) || [])[1];
+  if (place) return "place:" + place;
+  // `!1s0x…:0x…` es el ftid (feature id) del lugar.
+  const ftid = (url.match(/!1s(0x[0-9a-f]+:0x[0-9a-f]+)/i) || [])[1];
+  if (ftid) return "ftid:" + ftid.toLowerCase();
+  try {
+    const cid = (new URL(url).searchParams.get("cid") || "").trim();
+    if (cid) return "cid:" + cid;
+  } catch { /* URL rara: cae al nombre */ }
+  return "";
+}
+
+/**
+ * Id estable del perfil. El id se deriva de la URL de Maps en cada lectura: no
+ * se confía en un `id` guardado (podría venir editado a mano) y así un mismo
+ * local conserva su identidad aunque se vuelva a scrapear.
+ */
+function stableProfileId(rec) {
+  const fromUrl = mapsPlaceToken(rec && rec.mapsUrl);
+  if (fromUrl) return fromUrl;
+  const name = String((rec && rec.name) || "").trim().toLowerCase();
+  const addr = String((rec && rec.address) || "").trim().toLowerCase();
+  const merged = (name + " | " + addr).replace(/\s+/g, " ").slice(0, 300);
+  return merged === " | " ? "" : "name:" + merged;
+}
+
+/** Identidad v1, solo para migrar las marcas viejas. No se escribe más. */
+function legacyProspectKey(rec) {
   const raw = String((rec && rec.mapsUrl) || "").trim();
   if (raw) {
     try {
@@ -147,50 +181,214 @@ function prospectKey(rec) {
   return (name + " | " + addr).replace(/\s+/g, " ").slice(0, 300);
 }
 
-function readProspects() {
+function readProfiles() {
   try {
-    const raw = JSON.parse(localStorage.getItem(PROSPECTS_KEY) || "{}");
+    const raw = JSON.parse(localStorage.getItem(PROFILES_KEY) || "{}");
     return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
   } catch { return {}; }
 }
 
-function writeProspects(map) {
-  try { localStorage.setItem(PROSPECTS_KEY, JSON.stringify(map)); return true; }
+function writeProfiles(map) {
+  try { localStorage.setItem(PROFILES_KEY, JSON.stringify(map)); return true; }
   catch { return false; }
 }
 
-/** Bajas manuales: claves que no deben volver a marcarse automáticamente. */
-function readProspectSkips() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(PROSPECT_SKIPS_KEY) || "{}");
-    return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
-  } catch { return {}; }
+/** Un perfil es prospecto solo si la marca está puesta y no hay baja manual. */
+function isProspectEntry(entry) {
+  return Boolean(entry) && entry.prospect === true && !entry.skippedAt;
 }
 
-function writeProspectSkips(map) {
-  try { localStorage.setItem(PROSPECT_SKIPS_KEY, JSON.stringify(map)); return true; }
-  catch { return false; }
+function isSkippedEntry(entry) {
+  return Boolean(entry) && Boolean(entry.skippedAt);
+}
+
+/** Puntero a la ficha de Chamber: lo mínimo para saber qué se revisó. */
+function normalizeChamberPointer(chamber) {
+  if (!chamber || typeof chamber !== "object") return null;
+  const status = String(chamber.status || "").trim().slice(0, 40);
+  const profileUrl = String(chamber.profileUrl || "").trim().slice(0, 2048);
+  const checkedAt = String(chamber.checkedAt || "").trim().slice(0, 40);
+  if (!status && !profileUrl && !checkedAt) return null;
+  return { status, profileUrl, checkedAt };
+}
+
+/** Puntero de Chamber derivado de los campos de la ficha del registro. */
+function chamberPointerOf(rec) {
+  if (!rec) return null;
+  if (typeof hasChamber === "function" && !hasChamber(rec)) return null;
+  const pointer = normalizeChamberPointer({
+    status: rec.chamberOfCommerceStatus || "",
+    profileUrl: rec.chamberOfCommerceUrl || "",
+    checkedAt: rec.chamberOfCommerceCheckedAt || ""
+  });
+  return pointer ? { ...pointer, status: pointer.status || "Revisado" } : null;
 }
 
 /**
- * Marca o desmarca un local. Devuelve `true` solo si ambas escrituras
- * persistieron: si `localStorage` está lleno, el llamador tiene que avisar en
- * vez de mostrar un éxito que se pierde al recargar.
+ * Fecha de un puntero como número comparable. `checkedAt` normalmente es ISO,
+ * pero el índice se puede editar a mano: un valor no parseable vale 0 y nunca
+ * le gana a uno válido (compararlo como texto sí lo haría).
+ */
+function pointerTime(pointer) {
+  const raw = String((pointer && pointer.checkedAt) || "").trim();
+  if (!raw) return 0;
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+/**
+ * Se queda con el puntero más nuevo: cargar un export viejo no puede borrar una
+ * revisión hecha después. Empate (o fechas ilegibles) lo gana el entrante, así
+ * volver a revisar el mismo perfil actualiza el estado.
+ */
+function newerChamberPointer(current, incoming) {
+  const a = normalizeChamberPointer(current);
+  const b = normalizeChamberPointer(incoming);
+  if (!a) return b;
+  if (!b) return a;
+  return pointerTime(b) >= pointerTime(a) ? b : a;
+}
+
+/**
+ * ¿La entrada del archivo es más vieja que la opinión local? Se usa para que
+ * cargar un export anterior no reviva una baja (ni un desmarque) hecho después.
+ * Sin fechas legibles en ambos lados no hay forma de saberlo: manda el archivo.
+ */
+/**
+ * ¿La entrada del archivo es más vieja que la opinión local? La opinión tiene su
+ * propia fecha (`opinionAt`) porque `updatedAt` cambia con cualquier escritura
+ * del perfil (por ejemplo, aprender el puntero de Chamber) y entonces diría que
+ * una marca vieja es nueva.
+ *
+ * Sin fechas legibles en ambos lados no hay evidencia de antigüedad: manda el
+ * archivo, que es el documento editable.
+ */
+function isOlderThanLocal(prev, entry) {
+  if (!prev || !entry) return false;
+  const local = Date.parse(String(prev.opinionAt || ""));
+  const incoming = Date.parse(String(entry.opinionAt || entry.updatedAt || ""));
+  if (!Number.isFinite(local) || !Number.isFinite(incoming)) return false;
+  return incoming < local;
+}
+
+/** Dos punteros son el mismo si coinciden estado, URL y fecha de revisión. */
+function sameChamberPointer(a, b) {
+  const left = normalizeChamberPointer(a);
+  const right = normalizeChamberPointer(b);
+  if (!left || !right) return !left && !right;
+  return left.status === right.status &&
+    left.profileUrl === right.profileUrl &&
+    left.checkedAt === right.checkedAt;
+}
+
+/**
+ * Id válido del índice: prefijo conocido y cuerpo no vacío. Sin esto `"cid:"` o
+ * `"name: "` quedaban guardados para siempre y viajaban en cada export.
+ */
+function isProfileId(id) {
+  const match = /^(place|ftid|cid|name):([\s\S]*)$/.exec(String(id || ""));
+  if (!match) return false;
+  const body = match[2].trim();
+  if (!body) return false;
+  return match[1] === "name" ? /[a-z0-9]/i.test(body) : !/\s/.test(body);
+}
+
+/**
+ * ¿La entrada del índice dice algo sobre la marca del perfil? Un
+ * `prospect: false` sin baja es "sin opinión": no marca ni desmarca.
+ */
+function indexEntryOpines(entry) {
+  if (!entry || typeof entry !== "object") return false;
+  if (entry.prospect === true) return true;
+  const skippedAt = entry.skippedAt;
+  return typeof skippedAt === "string" && skippedAt.trim() !== "";
+}
+
+function blankProfile(rec, id) {
+  return {
+    id,
+    name: String((rec && rec.name) || "").slice(0, 300),
+    address: String((rec && rec.address) || "").slice(0, 500),
+    prospect: false,
+    skippedAt: null,
+    opinionAt: null,
+    chamber: null,
+    updatedAt: new Date().toISOString()
+  };
+}
+
+/**
+ * Guarda el puntero de Chamber de un perfil. El id se deriva de la URL, así que
+ * la ficha capturada en la extensión sobrevive a un scrape nuevo y se puede
+ * recuperar desde el índice al cargar otro export.
+ */
+function recordChamberPointer(rec, pointer) {
+  const id = stableProfileId(rec);
+  if (!id) return false;
+  const chamber = normalizeChamberPointer(pointer);
+  if (!chamber) return false;
+  const profiles = readProfiles();
+  const prev = profiles[id] || blankProfile(rec, id);
+  profiles[id] = { ...prev, id, chamber, updatedAt: new Date().toISOString() };
+  return writeProfiles(profiles);
+}
+
+/**
+ * Aprende el puntero de Chamber de los registros cargados (scrape, archivo o
+ * ficha guardada por el background). Es lo que permite ver en la extensión y en
+ * el dashboard que un perfil ya se revisó, aunque la ficha completa no esté en
+ * este lote. Devuelve cuántos perfiles actualizó, o `-1` si no pudo escribir.
+ */
+function syncChamberPointers(records) {
+  const profiles = readProfiles();
+  const at = new Date().toISOString();
+  let changed = 0;
+  for (const rec of records || []) {
+    if (!rec || typeof rec !== "object") continue;
+    const pointer = chamberPointerOf(rec);
+    if (!pointer || !pointer.status) continue;
+    const id = stableProfileId(rec);
+    if (!id) continue;
+    const prev = profiles[id] || blankProfile(rec, id);
+    const current = normalizeChamberPointer(prev.chamber);
+    const chamber = newerChamberPointer(current, pointer);
+    if (sameChamberPointer(current, chamber)) continue;
+    profiles[id] = {
+      ...prev,
+      id,
+      name: String(rec.name || prev.name || "").slice(0, 300),
+      address: String(rec.address || prev.address || "").slice(0, 500),
+      chamber,
+      updatedAt: at
+    };
+    changed += 1;
+  }
+  if (changed && !writeProfiles(profiles)) return -1;
+  return changed;
+}
+
+/**
+ * Marca o desmarca un local. Devuelve `true` solo si la escritura persistió: si
+ * `localStorage` está lleno, el llamador tiene que avisar en vez de mostrar un
+ * éxito que se pierde al recargar.
  */
 function toggleProspect(rec, on) {
-  const map = readProspects();
-  const skips = readProspectSkips();
-  const key = prospectKey(rec);
-  if (on) {
-    map[key] = { name: rec.name || "", address: rec.address || "", at: new Date().toISOString() };
-    delete skips[key];
-  } else {
-    delete map[key];
-    skips[key] = { at: new Date().toISOString() };
-  }
-  const okProspects = writeProspects(map);
-  const okSkips = writeProspectSkips(skips);
-  return okProspects && okSkips;
+  const id = stableProfileId(rec);
+  if (!id) return false;
+  const profiles = readProfiles();
+  const prev = profiles[id] || blankProfile(rec, id);
+  const now = new Date().toISOString();
+  profiles[id] = {
+    ...prev,
+    id,
+    name: String((rec && rec.name) || prev.name || "").slice(0, 300),
+    address: String((rec && rec.address) || prev.address || "").slice(0, 500),
+    prospect: Boolean(on),
+    skippedAt: on ? null : now,
+    opinionAt: now,
+    updatedAt: now
+  };
+  return writeProfiles(profiles);
 }
 
 /**
@@ -201,27 +399,33 @@ function toggleProspect(rec, on) {
  */
 function markProspectsWithoutWebsite(records, opts) {
   const force = !!(opts && opts.force);
-  const map = readProspects();
-  const skips = readProspectSkips();
+  const profiles = readProfiles();
   const at = new Date().toISOString();
   let added = 0;
-  let skipsChanged = 0;
   for (const rec of records || []) {
     if (!rec || rec.website) continue;
-    if (!String(rec.name || "").trim()) continue;   // sin nombre la clave sería basura (" | ")
-    const key = prospectKey(rec);
-    if (!key || map[key]) continue;
-    if (skips[key]) {
-      if (!force) continue;                         // respeta la baja manual
-      delete skips[key];
-      skipsChanged += 1;
-    }
-    map[key] = { name: rec.name || "", address: rec.address || "", at };
+    if (!String(rec.name || "").trim()) continue;   // sin nombre la clave sería basura
+    const id = stableProfileId(rec);
+    if (!id) continue;
+    const prev = profiles[id];
+    if (isProspectEntry(prev)) continue;
+    const override = isSkippedEntry(prev);
+    if (override && !force) continue;   // respeta la baja manual
+    profiles[id] = {
+      ...(prev || blankProfile(rec, id)),
+      id,
+      name: String(rec.name || "").slice(0, 300),
+      address: String(rec.address || "").slice(0, 500),
+      prospect: true,
+      skippedAt: null,
+      // Revivir una baja desde el botón es una decisión explícita: sella la
+      // fecha, si no un archivo con la baja vieja la revierte.
+      opinionAt: override ? at : (prev && prev.opinionAt) || null,
+      updatedAt: at
+    };
     added += 1;
   }
-  const okProspects = added ? writeProspects(map) : true;
-  const okSkips = skipsChanged ? writeProspectSkips(skips) : true;
-  if (!okProspects || !okSkips) return -1;
+  if (added && !writeProfiles(profiles)) return -1;
   return added;
 }
 
@@ -237,8 +441,7 @@ function pluralCount(n, singular, plural) {
  * que no cuadra con el total se ve como un número misterioso.
  */
 function prospectStats(records) {
-  const map = readProspects();
-  const skips = readProspectSkips();
+  const profiles = readProfiles();
   const seen = new Set();
   const seenAll = new Set();
   let withoutWebsite = 0;
@@ -247,22 +450,23 @@ function prospectStats(records) {
   let skipped = 0;
   for (const rec of records || []) {
     if (!rec) continue;
+    const id = stableProfileId(rec);
+    if (!id) continue;
     // `markedTotal` cuenta todo local marcado del conjunto cargado, tenga sitio
     // o no. El badge del popup lista exactamente eso, y las marcas que vienen de
     // un archivo exportado por el dashboard incluyen locales con sitio: sin este
     // número la nota diría 24 mientras el badge mostraba 32.
-    const key = prospectKey(rec);
-    if (key && !seenAll.has(key)) {
-      seenAll.add(key);
-      if (map[key]) markedTotal += 1;
+    if (!seenAll.has(id)) {
+      seenAll.add(id);
+      if (isProspectEntry(profiles[id])) markedTotal += 1;
     }
     if (rec.website) continue;
     if (!String(rec.name || "").trim()) continue;
-    if (!key || seen.has(key)) continue;   // un local repetido cuenta una vez
-    seen.add(key);
+    if (seen.has(id)) continue;   // un local repetido cuenta una vez
+    seen.add(id);
     withoutWebsite += 1;
-    if (map[key]) marked += 1;
-    else if (skips[key]) skipped += 1;
+    if (isProspectEntry(profiles[id])) marked += 1;
+    else if (isSkippedEntry(profiles[id])) skipped += 1;
   }
   return { withoutWebsite, marked, markedTotal, skipped };
 }
@@ -274,23 +478,315 @@ function prospectStats(records) {
  * Devuelve cuántas claves nuevas agregó, o `-1` si no se pudo persistir.
  */
 function adoptProspectFlags(records) {
-  const map = readProspects();
-  const skips = readProspectSkips();
+  const profiles = readProfiles();
   const at = new Date().toISOString();
   let added = 0;
   for (const rec of records || []) {
     if (!rec || rec.prospect !== true) continue;
     if (!String(rec.name || "").trim()) continue;
-    const key = prospectKey(rec);
-    if (!key || map[key]) continue;
-    map[key] = { name: rec.name || "", address: rec.address || "", at };
-    delete skips[key];
+    const id = stableProfileId(rec);
+    if (!id) continue;
+    if (isProspectEntry(profiles[id])) continue;
+    profiles[id] = {
+      ...(profiles[id] || blankProfile(rec, id)),
+      id,
+      name: String(rec.name || "").slice(0, 300),
+      address: String(rec.address || "").slice(0, 500),
+      prospect: true,
+      skippedAt: null,
+      updatedAt: at
+    };
     added += 1;
   }
-  if (added) {
-    if (!writeProspects(map) || !writeProspectSkips(skips)) return -1;
-  }
+  if (added && !writeProfiles(profiles)) return -1;
   return added;
+}
+
+/**
+ * Adopta el índice `profiles` de un documento. Es la parte que el usuario puede
+ * editar a mano: `prospect: true` marca y `skippedAt` da de baja. Un
+ * `prospect: false` sin `skippedAt` es "sin opinión" y no borra una marca local
+ * (desmarcar requiere intención explícita). Devuelve cuántas entradas mezcló,
+ * o `-1` si no se pudo persistir.
+ */
+function adoptProfileIndex(index, stats) {
+  if (!index || typeof index !== "object" || Array.isArray(index)) return 0;
+  const profiles = readProfiles();
+  const at = new Date().toISOString();
+  let merged = 0;
+  for (const [rawId, rawEntry] of Object.entries(index)) {
+    if (!rawEntry || typeof rawEntry !== "object") continue;
+    const id = String(rawId || "").trim();
+    if (!isProfileId(id)) continue;
+    const entry = rawEntry;
+    const prev = profiles[id] || blankProfile(entry, id);
+    const skippedAt = typeof entry.skippedAt === "string" && entry.skippedAt ? entry.skippedAt : null;
+    const mark = entry.prospect === true;
+    const chamber = newerChamberPointer(prev.chamber, entry.chamber);
+    const opinion = indexEntryOpines(entry);
+    // Una entrada sin marca, sin baja y sin puntero de Chamber no opina: no
+    // puede borrar una marca local. El puntero de Chamber sí se adopta solo,
+    // porque es lo que permite ver la revisión desde el otro origen.
+    if (!opinion && !chamber) continue;
+    const next = {
+      ...prev,
+      id,
+      name: String(entry.name || prev.name || "").slice(0, 300),
+      address: String(entry.address || prev.address || "").slice(0, 500),
+      chamber: chamber || null
+    };
+    // Una opinión local más nueva que la entrada no se pisa: si el usuario dio
+    // de baja un perfil y después carga un export anterior, la baja sigue. El
+    // documento editable puede forzar el cambio quitando la fecha o poniendo
+    // una `opinionAt` posterior.
+    const stale = opinion && Boolean(prev.skippedAt || prev.opinionAt) && isOlderThanLocal(prev, entry);
+    // Se cuenta para poder avisarlo: vetar en silencio parece "no me hizo caso".
+    if (stale && stats) stats.blocked = (stats.blocked || 0) + 1;
+    if (opinion && !stale) {
+      // La baja manda: un perfil dado de baja no queda marcado aunque la
+      // entrada traiga `prospect: true` y `skippedAt` a la vez.
+      const nextProspect = skippedAt ? false : mark;
+      const changed = nextProspect !== prev.prospect || skippedAt !== prev.skippedAt;
+      next.prospect = nextProspect;
+      next.skippedAt = skippedAt;
+      // La fecha solo se mueve cuando la opinión cambia: leer el mismo archivo
+      // dos veces no puede reescribir el perfil. Sin fecha en el archivo queda
+      // `null` (inventar "ahora" rompería la idempotencia).
+      next.opinionAt = changed ? (entry.opinionAt || entry.updatedAt || null) : (prev.opinionAt || null);
+    }
+    // Sin cambios reales no se reescribe ni se cuenta: cargar el mismo archivo
+    // dos veces tiene que ser idempotente.
+    const before = Object.hasOwn(profiles, id) ? profiles[id] : null;
+    const same = before &&
+      before.prospect === next.prospect &&
+      before.skippedAt === next.skippedAt &&
+      (before.opinionAt || null) === (next.opinionAt || null) &&
+      sameChamberPointer(before.chamber, next.chamber) &&
+      before.name === next.name &&
+      before.address === next.address;
+    if (same) continue;
+    profiles[id] = { ...next, updatedAt: at };
+    merged += 1;
+  }
+  if (merged && !writeProfiles(profiles)) return -1;
+  return merged;
+}
+
+/**
+ * Migra los stores v1 (`prospects` + `prospectSkips`, con claves derivadas de
+ * la URL) al índice por id. Corre al cargar un documento, porque para traducir
+ * la clave vieja hace falta el registro. Los stores viejos se borran solo
+ * después de persistir el índice. Devuelve cuántas claves migró, o `-1`.
+ */
+function migrateLegacyProspectStores(records) {
+  let oldProspects = null;
+  let oldSkips = null;
+  try { oldProspects = JSON.parse(localStorage.getItem(PROSPECTS_KEY) || "null"); } catch { oldProspects = null; }
+  try { oldSkips = JSON.parse(localStorage.getItem(PROSPECT_SKIPS_KEY) || "null"); } catch { oldSkips = null; }
+  const hasProspects = oldProspects && typeof oldProspects === "object" && !Array.isArray(oldProspects);
+  const hasSkips = oldSkips && typeof oldSkips === "object" && !Array.isArray(oldSkips);
+  if (!hasProspects && !hasSkips) return 0;
+
+  const profiles = readProfiles();
+  const at = new Date().toISOString();
+  const consumedProspects = new Set();
+  const consumedSkips = new Set();
+  let migrated = 0;
+  for (const rec of records || []) {
+    if (!rec) continue;
+    const legacy = legacyProspectKey(rec);
+    const id = stableProfileId(rec);
+    if (!legacy || !id) continue;
+    const marked = Boolean(hasProspects) && Object.hasOwn(oldProspects, legacy);
+    const skipped = Boolean(hasSkips) && Object.hasOwn(oldSkips, legacy);
+    if (!marked && !skipped) continue;
+    if (marked) consumedProspects.add(legacy);
+    if (skipped) consumedSkips.add(legacy);
+    const prev = profiles[id] || blankProfile(rec, id);
+    // Una decisión ya tomada en el índice v2 (marcar, desmarcar o dar de baja)
+    // manda sobre la clave vieja: si la migración no llegó a escribirse y el
+    // usuario cambió de opinión después, la próxima carga no puede revivirla.
+    // Un auto-marcado de un local sin web no cuenta como opinión.
+    if (prev.skippedAt || prev.opinionAt) continue;
+    profiles[id] = {
+      ...prev,
+      id,
+      name: String(rec.name || prev.name || "").slice(0, 300),
+      address: String(rec.address || prev.address || "").slice(0, 500),
+      // `prospects` y `prospectSkips` pueden tener la misma clave: la baja gana
+      // y el perfil no puede quedar marcado y de baja a la vez.
+      prospect: marked && !skipped,
+      skippedAt: skipped ? String((oldSkips[legacy] && oldSkips[legacy].at) || at) : null,
+      opinionAt: at,
+      updatedAt: at
+    };
+    migrated += 1;
+  }
+  if (migrated && !writeProfiles(profiles)) return -1;
+  // Solo se descartan las claves ya consumidas. Las de locales que no vinieron
+  // en este lote esperan al próximo export: borrarlas enteras perdería marcas
+  // de una instalación con más perfiles que el archivo que se acaba de cargar.
+  // También se descartan las que no se aplicaron porque el índice ya opinaba.
+  dropLegacyKeys(PROSPECTS_KEY, oldProspects, consumedProspects);
+  dropLegacyKeys(PROSPECT_SKIPS_KEY, oldSkips, consumedSkips);
+  return migrated;
+}
+
+/** Borra del store viejo solo las claves ya migradas (y el store si queda vacío). */
+function dropLegacyKeys(key, source, consumed) {
+  if (!source || !consumed.size) return;
+  try {
+    for (const legacy of consumed) delete source[legacy];
+    if (Object.keys(source).length) localStorage.setItem(key, JSON.stringify(source));
+    else localStorage.removeItem(key);
+  } catch { /* si no se puede escribir, la próxima migración es idempotente */ }
+}
+
+/**
+ * Aplica el índice a los registros cargados: les pone el `id`, restaura la
+ * marca de prospecto y, si el registro no trae ficha de Chamber, al menos el
+ * puntero (`status`/`profileUrl`/`checkedAt`) que guarda el índice.
+ */
+function mergeProfilesIntoRecords(records, profiles) {
+  const map = profiles || readProfiles();
+  const out = [];
+  for (const rec of records || []) {
+    if (!rec || typeof rec !== "object") continue;
+    const id = stableProfileId(rec);
+    const next = id ? { ...rec, id } : { ...rec };
+    const entry = id ? map[id] : null;
+    if (isProspectEntry(entry)) next.prospect = true;
+    else if (next.prospect !== true) delete next.prospect;
+    if (entry && entry.chamber && !next.chamberOfCommerceStatus) {
+      const chamber = normalizeChamberPointer(entry.chamber);
+      if (chamber && chamber.status) next.chamberOfCommerceStatus = chamber.status;
+      if (chamber && chamber.profileUrl && !next.chamberOfCommerceUrl) next.chamberOfCommerceUrl = chamber.profileUrl;
+      if (chamber && chamber.checkedAt && !next.chamberOfCommerceCheckedAt) next.chamberOfCommerceCheckedAt = chamber.checkedAt;
+    }
+    out.push(next);
+  }
+  return out;
+}
+
+/**
+ * Índice del documento: una entrada por perfil conocido (de los registros y del
+ * store). Es lo que hace que el archivo diga lo mismo en cualquier lado.
+ */
+function buildProfilesIndex(records, profiles) {
+  const map = profiles || readProfiles();
+  const index = {};
+  const at = new Date().toISOString();
+  for (const rec of records || []) {
+    if (!rec || typeof rec !== "object") continue;
+    const id = stableProfileId(rec);
+    if (!id) continue;
+    const entry = map[id] || null;
+    index[id] = {
+      id,
+      name: String(rec.name || (entry && entry.name) || "").slice(0, 300),
+      address: String(rec.address || (entry && entry.address) || "").slice(0, 500),
+      prospect: isProspectEntry(entry),
+      skippedAt: (entry && entry.skippedAt) || null,
+      opinionAt: (entry && entry.opinionAt) || null,
+      chamber: (entry && normalizeChamberPointer(entry.chamber)) || chamberPointerOf(rec),
+      updatedAt: (entry && entry.updatedAt) || rec.scrapedAt || at
+    };
+  }
+  // Perfiles guardados que no están en este lote: también viajan, para no
+  // perder la marca ni el puntero de Chamber al exportar un scrape más chico.
+  for (const [id, entry] of Object.entries(map)) {
+    if (index[id] || !isProfileId(id)) continue;
+    index[id] = {
+      id,
+      name: String((entry && entry.name) || "").slice(0, 300),
+      address: String((entry && entry.address) || "").slice(0, 500),
+      prospect: isProspectEntry(entry),
+      skippedAt: (entry && entry.skippedAt) || null,
+      opinionAt: (entry && entry.opinionAt) || null,
+      chamber: (entry && normalizeChamberPointer(entry.chamber)) || null,
+      updatedAt: (entry && entry.updatedAt) || at
+    };
+  }
+  return index;
+}
+
+/**
+ * Documento exportable v2: `profiles` (índice editable) + `results` (los
+ * locales con su `id`). Es el mismo builder en la extensión y en el dashboard,
+ * así el archivo que baja cada uno se puede abrir en el otro sin perder nada.
+ */
+function buildExportDocument(records, meta) {
+  const profiles = buildProfilesIndex(records);
+  const results = (records || []).map((rec) => {
+    if (!rec || typeof rec !== "object") return rec;
+    const out = {};
+    for (const [key, value] of Object.entries(rec)) {
+      if (!key.startsWith("_")) out[key] = value;   // campos internos de la UI
+    }
+    const id = stableProfileId(out);
+    if (!id) { delete out.id; return out; }
+    out.id = id;
+    const entry = profiles[id];
+    // Una sola fuente por hecho: la marca se exporta desde el índice.
+    if (entry && entry.prospect === true && !entry.skippedAt) out.prospect = true;
+    else delete out.prospect;
+    return out;
+  });
+  return {
+    schemaVersion: 2,
+    meta: { ...(meta || {}), count: results.length },
+    profiles,
+    results
+  };
+}
+
+/**
+ * Pipeline único de carga (v1 y v2): migra los stores viejos, adopta el índice
+ * `profiles`, adopta las marcas de fila, marca los locales sin web y devuelve
+ * los registros con su id. Devuelve `null` si el documento no tiene la forma de
+ * un export. Con `{ persist: false }` (demo) no toca el store.
+ */
+function prepareImportedRecords(payload, opts) {
+  const persist = !(opts && opts.persist === false);
+  const autoMark = !(opts && opts.autoMark === false);
+  const records = Array.isArray(payload)
+    ? payload
+    : payload && Array.isArray(payload.results) ? payload.results : null;
+  if (!records) return null;
+  if (!persist) {
+    return { records: mergeProfilesIntoRecords(records, {}), adopted: 0, indexAdopted: 0, blocked: 0, autoMarked: 0, migrated: 0, storageFailed: false };
+  }
+  const migrated = migrateLegacyProspectStores(records);
+  // El índice del archivo manda sobre la marca de la fila. En un documento v2
+  // las filas cubiertas por una entrada que opina (`prospect: true` o
+  // `skippedAt`) no se adoptan por separado: si el índice dice `skippedAt`, un
+  // `prospect: true` heredado en `results` no puede revivir la baja. Las filas
+  // fuera del índice, o cubiertas por una entrada "sin opinión", siguen
+  // funcionando como antes.
+  const opinionIds = payload && payload.profiles && !Array.isArray(payload.profiles)
+    ? new Set(Object.entries(payload.profiles)
+      .filter(([id, entry]) => isProfileId(id) && indexEntryOpines(entry))
+      .map(([id]) => id))
+    : null;
+  const rowRecords = opinionIds
+    ? records.filter((rec) => !opinionIds.has(stableProfileId(rec)))
+    : records;
+  const adopted = adoptProspectFlags(rowRecords);
+  const indexStats = { blocked: 0 };
+  const indexAdopted = payload && payload.profiles ? adoptProfileIndex(payload.profiles, indexStats) : 0;
+  const autoMarked = autoMark ? markProspectsWithoutWebsite(records) : 0;
+  const merged = mergeProfilesIntoRecords(records);
+  const chamberSynced = syncChamberPointers(merged);
+  return {
+    records: merged,
+    adopted,
+    indexAdopted,
+    blocked: indexStats.blocked,
+    autoMarked,
+    migrated,
+    storageFailed: migrated === -1 || indexAdopted === -1 || adopted === -1 ||
+      autoMarked === -1 || chamberSynced === -1
+  };
 }
 
 /* ── Chamber of Commerce: campos publicados en la ficha del perfil ────────── */
@@ -329,19 +825,21 @@ function hasChamber(rec) {
     rec.chamberOfCommerceSimilarSummary || chamberReviews(rec).length || chamberSimilar(rec).length);
 }
 
-function normalizeRecord(raw, prospects) {
+function normalizeRecord(raw, profiles) {
   const rec = { ...raw };
   delete rec.prospect; // la marca vive en el store, no en el registro de entrada
   const st = classifyStatus(rec);
-  const map = prospects || readProspects();
+  const id = stableProfileId(rec);
+  const map = profiles || readProfiles();
   return {
     ...rec,
+    ...(id ? { id } : {}),
     _status: st,
     _qual: qualify(rec, st),
     _webResults: parseWebResults(rec.webResults),
     _hours: hoursText(rec.hours),
     _kind: siteKind(rec.website),
-    _prospect: Object.hasOwn(map, prospectKey(rec))
+    _prospect: isProspectEntry(id ? map[id] : null)
   };
 }
 

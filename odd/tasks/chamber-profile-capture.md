@@ -437,3 +437,120 @@ directly instead of loading the JSON by hand).
     the extension's `localStorage` under the same keys as the dashboard, and that
     the JSON is the channel that moves marks in both directions.
 
+- [x] T19 JSON schema v2: per-profile id, editable index, Chamber pointer.
+  - `stableProfileId(rec)` resolves, in order: the Maps place id from the `!19s`
+    token (`place:ChIJ…`, cut at `?`/`#`/`!` because the token arrives with a
+    query), the `ftid` pair `!1s0x…:0x…` lowercased (`ftid:`), the `?cid=` value
+    (`cid:`), and finally `name:<nombre> | <dirección>`. All 107 rows of the real
+    export resolve to 107 unique ids through `!19s`.
+  - One durable store: `mapsScraper.profiles` = `{ [id]: { id, name, address,
+    prospect, skippedAt, chamber: { status, profileUrl, checkedAt }, updatedAt } }`.
+    `readProfiles`/`writeProfiles` replace the old two-store (marks + skips)
+    atomicity; `toggleProspect` writes once and returns whether it persisted.
+  - `legacyProspectKey` plus `migrateLegacyProspectStores(records)` translate
+    `mapsScraper.prospects` / `mapsScraper.prospectSkips` into the index and only
+    delete both stores once the index write succeeded. An unresolvable record's
+    legacy key stays until a record can be matched, and re-running is idempotent.
+  - `adoptProfileIndex(payload.profiles)` is the editable-file entry point:
+    `prospect: true` marks, `skippedAt` records a baja, `prospect: false` without
+    a baja is "no opinion" and never clears a local mark. Invalid ids are ignored.
+  - `buildExportDocument(records, meta)` is the single export builder for popup
+    and dashboard: `{ schemaVersion: 2, meta, profiles, results }`, with `id` and
+    `prospect` resolved from the index, so one fact lives in one place. Full
+    Chamber payloads stay in the row's `chamberOfCommerce*` fields; the index
+    keeps only the pointer (no duplicated reviews).
+  - `prepareImportedRecords(payload, { persist, autoMark })` is the single import
+    pipeline for popup and dashboard (v1 arrays and v2 documents alike): migrate
+    legacy stores → adopt the file index → adopt row flags → mark no-website rows
+    → merge id/mark → sync Chamber pointers. `{ persist: false }` (demo) touches
+    nothing. Both callers show `adopted + indexAdopted` profiles and
+    `storageFailed` in the note instead of claiming a mark that never persisted.
+  - `syncChamberPointers(records)` learns the pointer from any record that already
+    has a Chamber status (a capture finished while the popup was closed), and
+    `recordChamberPointer` is called from the Chamber review page right after a
+    successful save, using the record the background returns so status, URL and
+    `checkedAt` are identical to the stored row. `chamber-review.html` loads
+    `dashboard-core.js` for that.
+  - `prospectStats` returns `{ withoutWebsite, marked, markedTotal, skipped }`;
+    the popup note and toast use `markedTotal`, so a baja explains the mismatch.
+  - Exercised by `/tmp/opencode/test-dashboard-prospects.js` (17 groups: id
+    fallbacks, alta/baja, quota failures, legacy migration, editable index,
+    pointer round trip, v2 export → import round trip, baja that must not revive),
+    `test-extension-import.js` (45 checks) and `test-popup-prospects.js`, plus the
+    real-browser driver, which now also asserts schema v2, one index entry per
+    row, ids on results and the 24 marks in the index.
+
+
+
+- [x] T20 Revisión independiente del cambio v2 (8 hallazgos, todos cerrados).
+  - La migración v1 borraba los dos stores viejos enteros aunque solo migrara
+    parte: cargar un export chico perdía las marcas de los demás perfiles.
+    `dropLegacyKeys` descarta solo las claves migradas y conserva el resto; cada
+    local se migra cuando aparece en un lote.
+  - `adoptProspectFlags` corría después del índice y resucitaba marcas borradas:
+    un documento con `skippedAt` en `profiles` y `prospect: true` en `results`
+    quedaba marcado. Ahora las filas cubiertas por `profiles` no se adoptan por
+    separado (el índice manda) y una entrada con baja fuerza `prospect: false`.
+  - `adoptProfileIndex` y `syncChamberPointers` pisaban el puntero con datos
+    viejos. `newerChamberPointer` compara `checkedAt` (ISO) y
+    `sameChamberPointer` evita reescrituras: cargar un export anterior no borra
+    una revisión posterior, y recargar el mismo archivo es idempotente.
+  - El popup mutaba el store antes de que el background aceptara el archivo; si
+    rechazaba, las marcas quedaban adoptadas con la sesión vieja. Ahora manda las
+    filas crudas, y `prepareImportedRecords` corre en el callback de éxito. La
+    confirmación de reemplazo también va antes de cualquier escritura.
+  - `dashboard.js` hacía un `readProfiles()` por fila al normalizar (O(n·store)
+    con 20k filas). Ahora lee el store una vez y pasa el mapa.
+  - `isProfileId` exige cuerpo no vacío: `"cid:"` o `"name: "` ya no quedan
+    guardados ni viajan en cada export.
+  - Si el índice local no se puede escribir al guardar una revisión de Chamber,
+    el mensaje de la página lo dice en vez de afirmar que todo quedó guardado.
+  - Comentario de `buildProfilesIndex` corregido: el índice guarda el puntero,
+    no la ficha completa.
+
+- [x] T21 Segunda ronda de revisión: precedencias de la marca y del puntero.
+  - Cargar un export anterior revivía una baja local: ahora `adoptProfileIndex`
+    compara `updatedAt` (`isOlderThanLocal`) y no pisa una opinión local más
+    nueva. Un archivo más nuevo sí aplica, que es el canal de edición.
+  - Una fila cubierta por una entrada "sin opinión" (`prospect: false` sin baja)
+    perdía su marca. Ahora solo se excluyen de `adoptProspectFlags` las filas
+    cubiertas por una entrada que opina (`indexEntryOpines`).
+  - `checkedAt` se compara parseado (`pointerTime`): un valor editado a mano tipo
+    "31/01/2026" ya no le gana a un ISO más nuevo ni degrada el puntero.
+  - La migración v1 no pisa una decisión tomada en el índice v2 y descarta las
+    claves consumidas aunque no haya nada que escribir (antes quedaban para
+    siempre).
+  - El conteo "perfiles del archivo" clampea cada paso a >= 0: el `-1` de un
+    fallo de escritura ya no resta al total aplicado.
+  - Si el índice no se puede escribir al abrir el popup, el aviso lo dice en vez
+    de dejar el puntero de Chamber viejo en silencio.
+
+- [x] T22 Tercera ronda: la fecha de la opinión se separa de la última escritura.
+  - El veto por `updatedAt` rompía dos cosas: un sync de Chamber "rejuvenecía"
+    una marca vieja y una edición del JSON sin tocar la fecha quedaba bloqueada
+    sin explicación. El perfil ahora guarda `opinionAt` (marca o baja) separado
+    de `updatedAt`; el veto compara `opinionAt` y el export lo incluye.
+  - La carga cuenta los perfiles vetados (`blocked`) y las dos UIs avisan
+    "sigue de baja (el archivo es anterior)" en vez de ignorarlos en silencio.
+  - Para forzar desde el JSON: `opinionAt` posterior, o quitar las fechas de esa
+    entrada (sin evidencia de antigüedad manda el archivo).
+  - `skippedAt` que no es string ya no opina: una entrada `{skippedAt: true}` no
+    puede borrar una marca local.
+  - La migración v1 ya no confunde un auto-marcado (local sin web) con una
+    decisión: solo `skippedAt`/`opinionAt` bloquean la clave vieja, así una baja
+    v1 se migra aunque el perfil esté auto-marcado.
+  - El aviso de "no se pudo escribir el índice" ya no lo borra el `clearWarning`
+    del import.
+
+- [x] T23 Ajustes finos de la opinión por perfil.
+  - La migración podía dejar `prospect: true` y `skippedAt` a la vez cuando la
+    misma clave existía en los dos stores viejos. La baja gana.
+  - Una entrada del archivo sin fechas grababa "ahora" como `opinionAt` y se
+    reescribía en cada carga. Ahora queda `null` y la adopción es idempotente;
+    `opinionAt` solo se mueve cuando la opinión cambia de verdad.
+  - Revivir una baja desde "marcar sin web" sella `opinionAt`: era la única
+    acción explícita que quedaba a merced de un archivo viejo.
+  - El aviso pasó a "conserva tu decisión local (el archivo es anterior)": decir
+    "sigue de baja" mentía cuando la opinión local era una marca.
+  - El aviso de índice no escribible sobrevive a iniciar un scrape o cambiar a
+    modo lote.

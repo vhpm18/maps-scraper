@@ -722,7 +722,18 @@ function saveReview(event) {
     }
 
     isSaved = true;
-    showMessage("Revisión guardada. Los campos de Chamber se conservarán separados de los datos originales de Google Maps.");
+    // Puntero durable por perfil: se guarda el mismo estado/URL/fecha que quedó
+    // en el registro, para que la extensión y el dashboard sepan que este
+    // negocio ya se revisó aunque la ficha completa no esté en el lote.
+    let pointerSaved;
+    if (typeof recordChamberPointer === "function" && typeof chamberPointerOf === "function") {
+      pointerSaved = recordChamberPointer(identity, chamberPointerOf(response.record));
+    } else {
+      pointerSaved = true;
+    }
+    showMessage(pointerSaved
+      ? "Revisión guardada. Los campos de Chamber se conservarán separados de los datos originales de Google Maps."
+      : "Revisión guardada, pero no se pudo actualizar el índice local de perfiles (almacenamiento lleno). Los campos de Chamber se conservarán separados de los datos originales de Google Maps.");
     updateSaveButton();
   });
 }

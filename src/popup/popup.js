@@ -6,12 +6,13 @@
 
 let hot = null;
 let scrapedData = [];
+let chamberSyncFailed = false;
 let selectedRecordIdentity = null;
 let selectedRecord = null;
 let prospectsFilter = false;
-let prospectStore = {};
+let profileStore = {};
 let importNote = "";
-const prospectKeyCache = new WeakMap();
+const profileIdCache = new WeakMap();
 let activeTabId = null;
 let activeTabUrl = "";
 let isBatchScraping = false;
@@ -237,7 +238,7 @@ function updateSearchMode() {
     ? '<span class="btn-icon">▶</span> Iniciar lote de búsquedas'
     : '<span class="btn-icon">▶</span> Iniciar Scraping';
   updateSearchModeAvailability();
-  if (isBatch && document.getElementById("statusBadge").classList.contains("error")) {
+  if (isBatch && !chamberSyncFailed && document.getElementById("statusBadge").classList.contains("error")) {
     clearWarning();
   }
   updateQuerySummary();
@@ -847,31 +848,31 @@ function getScrapeOptions() {
   };
 }
 
-// Inicializar grilla Handsontable
-/* ── Prospectos (mismo store y criterio que el dashboard) ──────────────────
-   La marca vive en localStorage de la extensión, con las mismas claves que el
-   dashboard (cid de Maps o nombre + dirección). El archivo JSON es el canal
-   para mover marcas entre la extensión y el dashboard. */
+/* ── Prospectos (mismo índice por id que el dashboard) ─────────────────────
+   La marca vive en `localStorage["mapsScraper.profiles"]`, con el mismo id
+   estable que usa el dashboard (`place:`/`ftid:`/`cid:` de la URL de Maps). El
+   archivo JSON es el canal para mover marcas, bajas y fichas de Chamber entre
+   la extensión y el dashboard. */
 
-/** Clave cacheada por registro: prospectKey parsea una URL y esto corre por celda. */
-function recordKey(record) {
+/** Id cacheado por registro: derivarlo parsea una URL y esto corre por celda. */
+function profileId(record) {
   if (!record || typeof record !== "object") return "";
-  let key = prospectKeyCache.get(record);
-  if (key === undefined) {
-    key = prospectKey(record);
-    prospectKeyCache.set(record, key);
+  let id = profileIdCache.get(record);
+  if (id === undefined) {
+    id = stableProfileId(record);
+    profileIdCache.set(record, id);
   }
-  return key;
+  return id;
 }
 
 function reloadProspects() {
-  prospectStore = readProspects();
-  return prospectStore;
+  profileStore = readProfiles();
+  return profileStore;
 }
 
 function isProspect(record) {
-  const key = recordKey(record);
-  return Boolean(key) && Object.hasOwn(prospectStore, key);
+  const id = profileId(record);
+  return Boolean(id) && isProspectEntry(profileStore[id]);
 }
 
 function prospectRecords() {
@@ -1009,12 +1010,16 @@ function handleLoadJsonFile(event) {
       showWarning("El archivo no tiene locales.");
       return;
     }
+    // La confirmación va ANTES de tocar el store: cancelar no debe dejar marcas
+    // ni bajas adoptadas de un archivo que el usuario decidió no cargar.
     if (scrapedData.length && !window.confirm(
       `Se reemplazan los ${scrapedData.length} locales de esta sesión por los ${records.length} del archivo "${file.name}". ¿Seguir?`
     )) {
       return;
     }
-
+    // El background sanea y reemplaza la sesión primero. Las marcas y bajas del
+    // archivo se adoptan recién cuando el reemplazo fue aceptado: si rechaza
+    // (scraping activo, lote enorme, storage lleno), el store no cambia.
     chrome.runtime.sendMessage({ action: "importScrapedData", records }, (response) => {
       if (chrome.runtime.lastError) {
         showWarning(`No se pudo cargar el archivo: ${chrome.runtime.lastError.message}`);
@@ -1024,12 +1029,17 @@ function handleLoadJsonFile(event) {
         showWarning(response?.error || "No se pudo cargar el archivo.");
         return;
       }
+      // Pipeline compartido con el dashboard: migra los stores viejos, adopta el
+      // índice `profiles` del archivo, adopta las marcas y marca los locales sin
+      // web.
+      const prepared = prepareImportedRecords(payload, { persist: true });
+      if (!prepared) {
+        showWarning("El JSON no tiene el formato de un export de Maps Scraper.");
+        return;
+      }
       loadScrapedState(() => {
-        const adopted = adoptProspectFlags(scrapedData);
-        const autoMarked = markProspectsWithoutWebsite(scrapedData);
         reloadProspects();
         refreshGrid();
-        const storageFailed = adopted === -1 || autoMarked === -1;
         // La nota dice cuántos hay sin web y cuántos quedaron marcados: si esos
         // dos números no coinciden, el motivo (baja manual) se ve en el texto.
         const stats = prospectStats(scrapedData);
@@ -1042,11 +1052,17 @@ function handleLoadJsonFile(event) {
         if (stats.skipped) {
           parts.push(pluralCount(stats.skipped, "respetado por baja manual", "respetados por baja manual"));
         }
-        if (adopted > 0) parts.push(pluralCount(adopted, "marca del archivo", "marcas del archivo"));
-        if (storageFailed) parts.push("no se pudieron guardar algunas marcas");
+        const fromFile = Math.max(0, prepared.adopted) + Math.max(0, prepared.indexAdopted);
+        if (fromFile > 0) parts.push(pluralCount(fromFile, "perfil del archivo", "perfiles del archivo"));
+        if (prepared.blocked > 0) {
+          parts.push(pluralCount(prepared.blocked, "conserva tu decisión local (el archivo es anterior)", "conservan tu decisión local (el archivo es anterior)"));
+        }
+        if (prepared.storageFailed) parts.push("no se pudieron guardar algunas marcas");
         importNote = parts.join(" · ");
         refreshProspectUi();
-        clearWarning();
+        // El aviso de índice no escribible sale de `loadScrapedState` y no se
+        // borra acá: es la única señal de que el puntero de Chamber quedó viejo.
+        if (!chamberSyncFailed) clearWarning();
       });
     });
   };
@@ -1134,6 +1150,12 @@ function loadScrapedState(onDone) {
     }
 
     scrapedData = response.scrapedData || [];
+    // La ficha de Chamber guardada por el background se aprende acá: el índice
+    // por perfil queda al día aunque el popup se haya cerrado durante la captura.
+    chamberSyncFailed = syncChamberPointers(scrapedData) === -1;
+    if (chamberSyncFailed) {
+      showWarning("No se pudo actualizar el índice de perfiles (almacenamiento lleno): las revisiones de Chamber guardadas no se van a ver desde el dashboard al exportar.");
+    }
     isBatchScraping = Boolean(response.batch);
     if (response.batch) {
       document.querySelector('input[name="searchMode"][value="batch"]').checked = true;
@@ -1215,7 +1237,7 @@ function countItemsOnPage() {
 function startScraping() {
   const options = getScrapeOptions();
   if (!options) return;
-  clearWarning();
+  if (!chamberSyncFailed) clearWarning();
 
   if (getSearchMode() === "batch") {
     const queries = getQueryPlan();
@@ -1476,28 +1498,21 @@ function exportCSV() {
   });
 }
 
-// Construir el payload del export JSON (esquema v1, consumible por agentes AI y el dashboard)
+// Construir el documento de export (esquema v2, consumible por agentes AI y el dashboard)
 function buildExportPayload() {
   let source = "google.com/maps";
   try {
     if (activeTabUrl) source = new URL(activeTabUrl).href;
   } catch (e) { /* URL relativa inesperada: se usa el fallback */ }
   reloadProspects();
-  return {
-    schemaVersion: 1,
-    meta: {
-      source: source,
-      scrapedAt: new Date().toISOString(),
-      count: scrapedData.length,
-      generator: "maps-scraper " + chrome.runtime.getManifest().version
-    },
-    // `prospect: true` viaja en el archivo para que el dashboard adopte la marca.
-    // Al desmarcar hay que BORRAR el campo que traía el archivo: si se deja el
-    // `prospect: true` heredado, al recargar ese JSON la marca revive y la baja
-    // manual se pierde.
-    results: scrapedData.map(({ prospect, ...record }) =>
-      isProspect(record) ? { ...record, prospect: true } : record)
-  };
+  // El mismo builder que el dashboard: cada local lleva su id estable y el
+  // documento agrega `profiles` con la marca, la baja y el puntero de Chamber.
+  // Así el archivo se abre en cualquiera de los dos lados sin perder nada.
+  return buildExportDocument(scrapedData, {
+    source: source,
+    scrapedAt: new Date().toISOString(),
+    generator: "maps-scraper " + chrome.runtime.getManifest().version
+  });
 }
 
 // Exportar como JSON (esquema v1) solicitando ubicación al usuario

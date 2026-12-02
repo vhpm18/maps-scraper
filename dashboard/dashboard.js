@@ -33,16 +33,21 @@ function loadData(payload, sourceName) {
     showToast("El archivo no parece un export de Maps Scraper");
     return;
   }
-  // Un export real adopta las marcas `prospect: true` que traiga el archivo y
-  // después marca solo los perfiles sin sitio web. El demo no: sembraría el
-  // store con locales ficticios en la primera visita.
-  const adopted = sourceName ? adoptProspectFlags(results) : 0;
-  const autoMarked = sourceName ? markProspectsWithoutWebsite(results) : 0;
-  const storageFailed = adopted === -1 || autoMarked === -1;
-  const stats = sourceName ? prospectStats(results) : null;
-  const prospects = readProspects();
-  state.records = results.map((rec, index) => {
-    const record = normalizeRecord(rec, prospects);
+  // Un export real pasa por el pipeline compartido: migra los stores viejos,
+  // adopta el índice `profiles` del archivo, adopta las marcas de fila y marca
+  // los locales sin web. El demo no toca el store: sembraría perfiles
+  // ficticios en la primera visita.
+  const prepared = prepareImportedRecords(payload, { persist: Boolean(sourceName) });
+  if (!prepared) {
+    showToast("El archivo no parece un export de Maps Scraper");
+    return;
+  }
+  const stats = sourceName ? prospectStats(prepared.records) : null;
+  // Un solo `localStorage` leído para toda la grilla: `normalizeRecord` sin mapa
+  // haría un JSON.parse del store por fila.
+  const loadedProfiles = readProfiles();
+  state.records = prepared.records.map((rec, index) => {
+    const record = normalizeRecord(rec, loadedProfiles);
     record._id = index;   // identidad de sesión: único aunque se repita el nombre
     return record;
   });
@@ -70,8 +75,13 @@ function loadData(payload, sourceName) {
       loaded.push(pluralCount(stats.skipped, "respetado por baja manual", "respetados por baja manual"));
     }
   }
-  if (adopted > 0) loaded.push(pluralCount(adopted, "marca del archivo", "marcas del archivo"));
-  if (storageFailed) loaded.push("no se pudieron guardar algunas marcas");
+  // Un `-1` de un paso no puede restar del total que sí se aplicó.
+  const fromFile = Math.max(0, prepared.adopted) + Math.max(0, prepared.indexAdopted);
+  if (fromFile > 0) loaded.push(pluralCount(fromFile, "perfil del archivo", "perfiles del archivo"));
+  if (prepared.blocked > 0) {
+    loaded.push(pluralCount(prepared.blocked, "conserva tu decisión local (el archivo es anterior)", "conservan tu decisión local (el archivo es anterior)"));
+  }
+  if (prepared.storageFailed) loaded.push("no se pudieron guardar algunas marcas");
   showToast(loaded.join(" · "));
 }
 
@@ -382,8 +392,8 @@ document.addEventListener("click", e => {
       refreshMarkNoWeb();
       return;
     }
-    const prospects = readProspects();
-    state.records.forEach(r => { r._prospect = Object.hasOwn(prospects, prospectKey(r)); });
+    const profiles = readProfiles();
+    state.records.forEach(r => { r._prospect = isProspectEntry(profiles[stableProfileId(r)]); });
     updateChipCounts();
     renderFeed(); renderTable(); renderPane();
     showToast(added === 1
@@ -474,10 +484,13 @@ el("copyAllBtn").addEventListener("click", () => {
 el("downloadJsonBtn").addEventListener("click", () => {
   // Siempre el documento completo, nunca el filtro activo: si exportáramos lo
   // que está a la vista, el archivo perdería los locales ocultos y al abrirlo
-  // en la extensión ya no tendríamos la misma información.
-  const rows = state.records.slice().sort((a, b) => b._qual.score - a._qual.score).map(cleanRecord);
-  const marks = rows.filter((r) => r.prospect === true).length;
-  const blob = new Blob([JSON.stringify(rows, null, 2)], { type: "application/json" });
+  // en la extensión ya no tendríamos la misma información. El documento v2
+  // lleva el índice `profiles` (marca, baja y puntero de Chamber) además de
+  // cada local con su id estable.
+  const rows = state.records.slice().sort((a, b) => b._qual.score - a._qual.score);
+  const document_ = buildExportDocument(rows, state.meta || { source: "dashboard" });
+  const marks = Object.values(document_.profiles).filter((p) => p.prospect && !p.skippedAt).length;
+  const blob = new Blob([JSON.stringify(document_, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

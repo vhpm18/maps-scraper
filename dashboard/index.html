@@ -92,7 +92,7 @@
 <script>
   // Guard de caché: si el core quedó viejo en caché (Chrome cachea cada recurso
   // por separado), avisamos en vez de morir con un ReferenceError críptico.
-  if (typeof readProspects !== "function") {
+  if (typeof readProfiles !== "function") {
     console.error("dashboard-core.js cacheado sin las funciones nuevas: recargá con Ctrl+Shift+R.");
     document.addEventListener("DOMContentLoaded", () => {
       const banner = document.createElement("div");
