@@ -1,10 +1,10 @@
 # Plan de migración del frontend: retirar `lib/` y adoptar un stack moderno
 
-> Estado: plan aprobado en stack. Implementación iniciada.
+> Estado: **PAUSADO — migración pendiente de retomar.**
 > Fecha: 2026-12-02
 > Alcance: popup de la extensión, página de revisión de Chamber y dashboard local.
 > Decisión de stack: **Vue 3 + shadcn-vue** (confirmada por el dueño, 2026-12-02).
-> Ejecución: **Fase 0.1 completada** (jQuery eliminado: −88 KB, 0 usos).
+> Ejecución: **Fase 0.1 completada** (jQuery eliminado: −88 KB, 0 usos). Fases 0.2–3 sin empezar.
 
 ## 1. Resumen ejecutivo
 
